@@ -7,10 +7,31 @@ export const PLAZA = { hx: 4.75, hz: 5.15 };          // 盤面（広場）の�
 export const RING = { hx: 5.45, top: -6.15, bottom: 5.85 }; // 周回道路の中心線
 export const MAX_SLOTS = 7, VIP = 7, BASE_SLOTS = 4;
 
+// ---------- 乗客のループ（中央でグルグル回る） ----------
+// 中心線は角丸の楕円（スタジアム形）。u=0 は上の直線の左端、時計回りに増える。
+export const LOOP = { cx: 0, cz: -11.25, hx: 1.6, r: 1.0, lanes: 2, laneW: 0.3, sp: 0.34, speed: 8 };
+LOOP.P = 4 * LOOP.hx + 2 * Math.PI * LOOP.r;
+LOOP.N = Math.floor(LOOP.P / LOOP.sp);
+LOOP.gateU = 3 * LOOP.hx + Math.PI * LOOP.r;          // 下の直線の中央（駐車場の正面）
+LOOP.entryL = LOOP.hx - 1.1;                         // 左上から合流
+LOOP.entryR = LOOP.hx + 1.1;                         // 右上から合流
+export function loopPoint(u) {
+  const { cx, cz, hx, r, P } = LOOP;
+  u = ((u % P) + P) % P;
+  const top = cz - r, bot = cz + r;
+  if (u < 2 * hx) return { x: -hx + u, z: top, tx: 1, tz: 0 };
+  u -= 2 * hx;
+  if (u < Math.PI * r) { const a = u / r; return { x: hx + Math.sin(a) * r, z: cz - Math.cos(a) * r, tx: Math.cos(a), tz: Math.sin(a) }; }
+  u -= Math.PI * r;
+  if (u < 2 * hx) return { x: hx - u, z: bot, tx: -1, tz: 0 };
+  u -= 2 * hx;
+  const a = u / r; return { x: -hx - Math.sin(a) * r, z: cz + Math.cos(a) * r, tx: -Math.cos(a), tz: -Math.sin(a) };
+}
+
 export const SIZES = {
-  S: { len: 1.42, wid: 0.90, cap: 4 },
-  M: { len: 1.82, wid: 0.94, cap: 6 },
-  L: { len: 2.36, wid: 0.98, cap: 10 },
+  S: { len: 1.42, wid: 0.90, cap: 8 },
+  M: { len: 1.82, wid: 0.94, cap: 12 },
+  L: { len: 2.36, wid: 0.98, cap: 20 },
 };
 export const NCOLORS = 8;
 
@@ -159,7 +180,7 @@ export function generateLevel(lv) {
   while (k < order.length || active.length) {
     while (active.length < P.window && k < order.length) { const v = vs[order[k++]]; active.push({ v, left: v.cap }); }
     const a = active[Math.floor(rnd() * active.length)];
-    const n = Math.min(a.left, 1 + Math.floor(rnd() * 4));
+    const n = Math.min(a.left, 3 + Math.floor(rnd() * 7));
     for (let j = 0; j < n; j++) queue.push(a.v.color);
     a.left -= n;
     if (!a.left) active.splice(active.indexOf(a), 1);
@@ -169,18 +190,34 @@ export function generateLevel(lv) {
 
 // ---------- ゲーム状態 ----------
 // 車の状態：board → exiting（駐車場へ走行中。left=true で盤面を出た）→ parked → departing → gone
+// 乗客：左の待機列 → (左が空になったら右の待機列) → ループに合流してグルグル回る
+//       → ゲート（駐車場の正面）を通る時、同じ色で空きのある駐車中の車があれば降りて乗りに行く
 export class Game {
   constructor(data) {
     this.lv = data.lv;
     this.shape = data.shape;
     this.vehicles = data.vehicles.map(v => ({ ...v, state: 'board', left: false, slot: -1, count: 0, incoming: 0 }));
-    this.queue = data.queue.slice();
-    this.qi = 0;
+    this.queue = data.queue.slice();           // 待機列全体（前半＝左の列、後半＝右の列）
+    this.split = Math.ceil(this.queue.length / 2);
+    this.feed = 0;                             // 次にループへ入る待機列の位置
+    this.qi = 0;                               // 乗車が決まった人数
     this.slots = Array(8).fill(-1);
     this.open = BASE_SLOTS;
     this.itemsUsed = false;
+    const K = LOOP.lanes, N = LOOP.N;
+    this.ring = new Int8Array(K * N).fill(-1);  // セル(lane*N+k) の色
+    this.offset = 0;                           // ループの回転量（セル単位）
+    // 開始時にループを7割ほど埋めておく
+    const entryCell = this.cellAt(LOOP.entryL / LOOP.sp);
+    const fill = Math.min(this.split, Math.floor(K * N * 0.6));
+    for (let i = 0; i < fill; i++) {
+      const k = ((entryCell - 1 - Math.floor(i / K)) % N + N) % N, lane = i % K;
+      this.ring[lane * N + k] = this.queue[this.feed++];
+    }
   }
+  cellAt(uCells) { const N = LOOP.N; return ((Math.round(uCells - this.offset) % N) + N) % N; }
   get total() { return this.queue.length; }
+  get feeding() { return this.feed < this.split ? 'L' : this.feed < this.queue.length ? 'R' : null; }
   obstacles() { return this.vehicles.filter(v => v.state === 'board' || (v.state === 'exiting' && !v.left)); }
   vehicleAt(x, z) {
     let best = null, bd = 1e9;
@@ -193,7 +230,6 @@ export class Game {
     return best;
   }
   freeSlot() { for (let s = 0; s < this.open; s++) if (this.slots[s] < 0) return s; return -1; }
-  // タップ：結果を返す（描画側はそれに合わせて演出する）
   tap(id) {
     const v = this.vehicles[id];
     if (!v || v.state !== 'board') return { type: 'busy' };
@@ -205,7 +241,7 @@ export class Game {
     return { type: 'go', slot: s };
   }
   canLift() { return this.slots[VIP] < 0 || this.freeSlot() >= 0; }
-  lift(id) { // VIPクレーン：塞がれていても持ち上げる
+  lift(id) {
     const v = this.vehicles[id];
     if (!v || v.state !== 'board') return null;
     const s = this.slots[VIP] < 0 ? VIP : this.freeSlot();
@@ -216,20 +252,36 @@ export class Game {
   }
   leftBoard(id) { this.vehicles[id].left = true; }
   arrived(id) { const v = this.vehicles[id]; v.state = 'parked'; v.left = true; }
-  // 先頭の乗客を乗せられる車があれば予約して返す
-  nextBoarding() {
-    if (this.qi >= this.queue.length) return null;
-    const color = this.queue[this.qi];
+  seatFor(color) {
     for (let s = 0; s < 8; s++) {
-      const id = this.slots[s];
-      if (id < 0) continue;
+      const id = this.slots[s]; if (id < 0) continue;
       const v = this.vehicles[id];
-      if (v.state === 'parked' && v.color === color && v.count + v.incoming < v.cap) {
-        v.incoming++; this.qi++;
-        return { id, color, index: this.qi - 1 };
-      }
+      if (v.state === 'parked' && v.color === color && v.count + v.incoming < v.cap) return v;
     }
     return null;
+  }
+  // ループを回す。ゲートを通過した乗客の乗車・待機列からの合流をイベントで返す
+  update(dt) {
+    const K = LOOP.lanes, N = LOOP.N, ev = [];
+    const step = LOOP.speed * dt, o0 = this.offset;
+    this.offset = (this.offset + step) % N;
+    const crossed = (k, gCells) => ((((gCells - (k + o0)) % N) + N) % N) < step;
+    const g = LOOP.gateU / LOOP.sp;
+    const feedSide = this.feeding, e = (feedSide === 'R' ? LOOP.entryR : LOOP.entryL) / LOOP.sp;
+    for (let k = 0; k < N; k++) {
+      if (crossed(k, g)) for (let lane = 0; lane < K; lane++) {
+        const c = this.ring[lane * N + k]; if (c < 0) continue;
+        const v = this.seatFor(c);
+        if (v) { v.incoming++; this.qi++; this.ring[lane * N + k] = -1; ev.push({ type: 'board', id: v.id, color: c, lane, u: g * LOOP.sp }); }
+      }
+      if (feedSide && crossed(k, e)) for (let lane = 0; lane < K; lane++) {
+        if (this.ring[lane * N + k] >= 0 || this.feed >= this.queue.length) continue;
+        if (this.feeding !== feedSide) break;
+        this.ring[lane * N + k] = this.queue[this.feed++];
+        ev.push({ type: 'enter', side: feedSide });
+      }
+    }
+    return ev;
   }
   boarded(id) { const v = this.vehicles[id]; v.incoming--; v.count++; return v.count >= v.cap; }
   depart(id) { this.vehicles[id].state = 'departing'; }
@@ -239,7 +291,7 @@ export class Game {
     const board = this.vehicles.filter(v => v.state === 'board');
     if (board.length < 2) return [];
     const changed = [];
-    for (const cap of [4, 6, 10]) {
+    for (const cap of [8, 12, 20]) {
       const g = board.filter(v => v.cap === cap);
       const cols = g.map(v => v.color);
       for (let i = cols.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [cols[i], cols[j]] = [cols[j], cols[i]]; }
@@ -247,18 +299,19 @@ export class Game {
     }
     return changed;
   }
+  ringCount() { let n = 0; for (const c of this.ring) if (c >= 0) n++; return n; }
   busy() {
     return this.vehicles.some(v => v.state === 'exiting' || v.state === 'departing' || v.incoming > 0 || (v.state === 'parked' && v.count >= v.cap));
   }
   status() {
     if (this.qi >= this.queue.length && this.vehicles.every(v => v.state === 'gone')) return 'win';
-    if (this.busy() || this.qi >= this.queue.length) return 'playing';
-    const color = this.queue[this.qi];
-    for (let s = 0; s < 8; s++) {
-      const id = this.slots[s];
-      if (id >= 0) { const v = this.vehicles[id]; if (v.color === color && v.count < v.cap) return 'playing'; }
-    }
-    if (this.freeSlot() >= 0) return 'playing';
+    if (this.busy() || this.freeSlot() >= 0) return 'playing';
+    // 駐車場が満杯：これから乗れる猫（ループ内＋空きセル分だけ合流できる待機列）がいるか
+    const parked = new Set();
+    for (let s = 0; s < 8; s++) { const id = this.slots[s]; if (id >= 0) { const v = this.vehicles[id]; if (v.count + v.incoming < v.cap) parked.add(v.color); } }
+    for (const c of this.ring) if (c >= 0 && parked.has(c)) return 'playing';
+    const space = this.ring.length - this.ringCount();
+    for (let i = this.feed; i < Math.min(this.queue.length, this.feed + space); i++) if (parked.has(this.queue[i])) return 'playing';
     return 'fail';
   }
   progress() { return this.queue.length ? this.qi / this.queue.length : 0; }

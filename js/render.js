@@ -2,7 +2,7 @@
 //  3D描画・演出（Three.js）  ゲームルールは logic.js 側
 // =========================================================
 import * as THREE from '../lib/three.bundle.js';
-import { PLAZA, RING, VIP, SIZES } from './logic.js';
+import { PLAZA, RING, VIP, SIZES, LOOP, loopPoint } from './logic.js';
 const { RoundedBoxGeometry, RoomEnvironment, mergeGeometries } = THREE;
 
 export const COLORS = [
@@ -19,7 +19,7 @@ export const COLORS = [
 // ---------- 配置定数 ----------
 export const SLOT_Z = -7.75, SLOT_DX = 1.18, SLOT_LEN = 2.6;
 export const slotX = i => ((i === VIP ? 0 : i + 1) - 3.5) * SLOT_DX;
-const CROWD_Z0 = -9.75, CROWD_GAP = 1.3, CROWD_X = 4.3, CROWD_ROWS = 4, RANK_SP = 0.33, LANES = 3, LANE_W = 0.3;
+const FEED_LANES = 3, FEED_W = 0.28, FEED_SP = 0.29, FEED_TOP = -13.35, FEED_X = 4.05, FEED_BOTTOM = -9.95;
 const headingRot = ang => -ang; // (cos,sin)=(x,z) 方向 → three の rotation.y
 
 // ---------- 基本 ----------
@@ -111,17 +111,19 @@ function buildPassengerGeo() {
 }
 
 // ---------- 乗客の列のコース ----------
-const ROW_LEN = CROWD_X * 2, TURN_R = CROWD_GAP / 2, TURN_LEN = Math.PI * TURN_R, SEG = ROW_LEN + TURN_LEN;
-const CROWD_TOTAL = SEG * CROWD_ROWS - TURN_LEN;
-function crowdPath(s) {
-  s = Math.max(0, s);
-  const row = Math.min(CROWD_ROWS - 1, Math.floor(s / SEG));
-  const w = s - row * SEG, z = CROWD_Z0 - row * CROWD_GAP, sign = row % 2 === 0 ? 1 : -1;
-  if (w <= ROW_LEN || row === CROWD_ROWS - 1) return { x: -sign * CROWD_X + sign * w, z, hx: sign, hz: 0 };
-  const t = (w - ROW_LEN) / TURN_R;
-  return { x: sign * CROWD_X + sign * Math.sin(t) * TURN_R, z: z - TURN_R + Math.cos(t) * TURN_R, hx: sign * Math.cos(t), hz: -Math.sin(t) };
+// 待機列（左上・右上）のコース：先頭はループへの合流点
+function feedPoly(side) {
+  const sg = side === 'L' ? -1 : 1, ex = sg * (side === 'L' ? -LOOP.entryL + LOOP.hx : LOOP.entryR - LOOP.hx);
+  const top = LOOP.cz - LOOP.r;
+  return [[ex, top - LOOP.lanes * LOOP.laneW / 2 - 0.05], [ex, FEED_TOP], [sg * FEED_X, FEED_TOP], [sg * FEED_X, FEED_BOTTOM]];
 }
-const CROWD_VISIBLE = Math.floor(CROWD_TOTAL / RANK_SP) * LANES;
+const FEEDS = {};
+for (const sd of ['L', 'R']) { const pl = feedPoly(sd); let L = 0; const seg = []; for (let i = 1; i < pl.length; i++) { const l = Math.hypot(pl[i][0] - pl[i - 1][0], pl[i][1] - pl[i - 1][1]); seg.push(l); L += l; } FEEDS[sd] = { pl, seg, L }; }
+function feedPath(side, s) {
+  const F = FEEDS[side]; s = Math.max(0, Math.min(F.L, s));
+  for (let i = 0; i < F.seg.length; i++) { const A = F.pl[i], B = F.pl[i + 1], l = F.seg[i]; if (s <= l || i === F.seg.length - 1) { const u = Math.min(1, s / l); return { x: A[0] + (B[0] - A[0]) * u, z: A[1] + (B[1] - A[1]) * u, hx: (B[0] - A[0]) / l, hz: (B[1] - A[1]) / l }; } s -= l; }
+}
+const FEED_VISIBLE = Math.floor((FEEDS.L.L - 0.2) / FEED_SP) * FEED_LANES;
 function hash(i) { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
 
 // ---------- テキスト板 ----------
@@ -156,7 +158,7 @@ export class View {
       white: mat(0xffffff, { roughness: 0.6 }), black: mat(0x2a1d17, { roughness: 0.2 }),
       arrow: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }),
       plaza: mat(0xffffff, { roughness: 0.9 }), road: mat(0x8a93aa, { roughness: 0.85, side: THREE.DoubleSide }), line: mat(0xffffff, { roughness: 0.8 }),
-      lot: mat(0xb9bfd0, { roughness: 0.9 }), slot: mat(0xffffff, { roughness: 0.7 }), slotLock: mat(0xc9cedb, { roughness: 0.9 }), vip: mat(0xffd84d, { roughness: 0.5 }),
+      lot: mat(0x5d6476, { roughness: 0.9 }), slot: mat(0xffffff, { roughness: 0.6, side: THREE.DoubleSide }), slotLock: mat(0x69db7c, { roughness: 0.6, side: THREE.DoubleSide }), vip: mat(0xffc632, { roughness: 0.5, side: THREE.DoubleSide }),
       crowd: mat(0xf4e3cc, { roughness: 0.95 }), curb: mat(0xf4f1ea, { roughness: 0.7 }),
     });
     this.CM = COLORS.map(c => ({ body: mat(new THREE.Color(c.body)), dark: mat(new THREE.Color(c.dark), { roughness: 0.45 }) }));
@@ -165,6 +167,7 @@ export class View {
     this.buildWorld();
     this.vehicles = new Map();
     this.flying = [];
+    this.walkPool = [];
     this.fx = [];
     this.time = 0;
     this.ray = new THREE.Raycaster();
@@ -207,26 +210,56 @@ export class View {
     const house = (x, z, c) => { const g = new THREE.Group(); const b = new THREE.Mesh(new RoundedBoxGeometry(0.9, 0.6, 0.8, 2, 0.08), mat(0xfff4e0)); b.position.y = 0.3; const r = new THREE.Mesh(new THREE.ConeGeometry(0.75, 0.5, 4), mat(c)); r.position.y = 0.85; r.rotation.y = Math.PI / 4; const e1 = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.25, 12), mat(c)); e1.position.set(-0.22, 1.12, 0); const e2 = e1.clone(); e2.position.x = 0.22; const d = new THREE.Mesh(new RoundedBoxGeometry(0.22, 0.34, 0.04, 1, 0.05), mat(0x8b5a3c)); d.position.set(0, 0.2, 0.41); g.add(b, r, e1, e2, d); g.traverse(m => { m.castShadow = true; m.receiveShadow = true; }); g.position.set(x, 0, z); scene.add(g); };
     [[-4.6, 7.3, 1.1], [-2.8, 7.6, 0.9], [2.9, 7.5, 1], [4.7, 7.2, 1.2], [-6.3, 2, 0.9], [6.3, -1, 0.9], [6.4, 4.5, 1], [-6.4, -3.5, 1]].forEach(([x, z, s]) => tree(x, z, s));
     house(-1.0, 7.4, 0xff8a8a); house(0.9, 7.5, 0x74a9ff);
-    // 駐車場
-    const lot = new THREE.Mesh(new RoundedBoxGeometry(SLOT_DX * 8 + 0.4, 0.06, SLOT_LEN + 0.4, 2, 0.15), M.lot);
+    // 駐車場（アスファルト＋白線の枠）
+    const lot = new THREE.Mesh(new RoundedBoxGeometry(SLOT_DX * 8 + 0.7, 0.06, SLOT_LEN + 0.7, 2, 0.25), M.lot);
     lot.position.set(0, 0.0, SLOT_Z); lot.receiveShadow = true; scene.add(lot);
+    const outline = (() => { const w = SLOT_DX - 0.2, h = SLOT_LEN - 0.2, t = 0.07, r = 0.16;
+      const rr = (w, h, r) => { const sh = new THREE.Shape(); sh.moveTo(-w / 2 + r, -h / 2); sh.lineTo(w / 2 - r, -h / 2); sh.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r); sh.lineTo(w / 2, h / 2 - r); sh.quadraticCurveTo(w / 2, h / 2, w / 2 - r, h / 2); sh.lineTo(-w / 2 + r, h / 2); sh.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - r); sh.lineTo(-w / 2, -h / 2 + r); sh.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + r, -h / 2); return sh; };
+      const o = rr(w, h, r); o.holes.push(rr(w - t * 2, h - t * 2, r - t)); return new THREE.ShapeGeometry(o, 8); })();
     this.slots = [];
     for (let i = 0; i < 8; i++) {
-      const m = new THREE.Mesh(new RoundedBoxGeometry(SLOT_DX - 0.14, 0.05, SLOT_LEN - 0.1, 2, 0.08), M.slot);
-      m.position.set(slotX(i), 0.04, SLOT_Z); m.receiveShadow = true; scene.add(m);
-      const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex(i === VIP ? 'VIP' : '+', null, i === VIP ? '#e67700' : '#7d8597', 128, 128, i === VIP ? 46 : 92), depthWrite: false }));
-      sign.scale.set(0.9, 0.9, 1); sign.position.set(slotX(i), 0.3, SLOT_Z); scene.add(sign);
+      const m = new THREE.Mesh(outline, M.slot); m.rotation.x = -Math.PI / 2;
+      m.position.set(slotX(i), 0.075, SLOT_Z); scene.add(m);
+      const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex(i === VIP ? 'VIP' : '+', null, i === VIP ? '#ffc632' : '#69db7c', 128, 128, i === VIP ? 46 : 96), depthWrite: false }));
+      sign.scale.set(0.9, 0.9, 1); sign.position.set(slotX(i), 0.2, SLOT_Z); scene.add(sign);
       const badge = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false }));
       badge.scale.set(0.98, 0.49, 1); badge.position.set(slotX(i), 0.6, SLOT_Z + SLOT_LEN / 2 + 0.2); badge.renderOrder = 10; badge.visible = false; scene.add(badge);
       this.slots.push({ m, sign, badge, key: '' });
     }
-    // 乗客の待機スペース
-    const pts = [], N = 300, w = LANES * LANE_W + 0.35, pos = [], idx = [];
-    for (let i = 0; i <= N; i++) { const p = crowdPath(CROWD_TOTAL * i / N); const nx = -p.hz, nz = p.hx; pos.push(p.x + nx * w / 2, 0.008, p.z + nz * w / 2, p.x - nx * w / 2, 0.008, p.z - nz * w / 2); if (i < N) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-    const cm = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xf3dfc2, roughness: 0.95, side: THREE.DoubleSide })); cm.receiveShadow = true; scene.add(cm);
+    // 乗客エリア：タイルの広場、中央のループ（中島つき）、左右の待機列
+    const cz0 = FEED_BOTTOM + 0.6, cz1 = FEED_TOP - 0.75;
+    const cp = new THREE.Mesh(new RoundedBoxGeometry(SLOT_DX * 8 + 0.9, 0.08, cz0 - cz1, 2, 0.3), mat(0xe9ecf3, { roughness: 0.9 }));
+    cp.position.set(0, 0, (cz0 + cz1) / 2); cp.receiveShadow = true; scene.add(cp);
+    const band = (pointFn, total, w, y, color, closed) => {
+      const N = 240, pos = [], idx = [];
+      for (let i = 0; i <= N; i++) { const p = pointFn(total * i / N); const nx = -p.hz, nz = p.hx; pos.push(p.x + nx * w / 2, y, p.z + nz * w / 2, p.x - nx * w / 2, y, p.z - nz * w / 2); if (i < N) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.95, side: THREE.DoubleSide })); m.receiveShadow = true; scene.add(m);
+    };
+    const curb = (pointFn, from, to, off) => {
+      const pts = []; const n = 120; for (let i = 0; i <= n; i++) { const p = pointFn(from + (to - from) * i / n); pts.push(new THREE.Vector3(p.x - p.hz * off, 0.1, p.z + p.hx * off)); }
+      const t = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), n * 2, 0.065, 8, false), M.curb); t.castShadow = true; scene.add(t);
+    };
+    const lp = u => { const p = loopPoint(u); return { x: p.x, z: p.z, hx: p.tx, hz: p.tz }; };
+    const LW = LOOP.lanes * LOOP.laneW + 0.25;
+    band(lp, LOOP.P, LW, 0.05, 0xc5cad8);
+    // 外側の縁石：ゲート（下中央）と合流点は開ける
+    const gap = 0.55, gU = LOOP.gateU, eL = LOOP.entryL, eR = LOOP.entryR;
+    curb(lp, eL + gap, eR - gap, -LW / 2); curb(lp, eR + gap, gU - gap, -LW / 2); curb(lp, gU + gap, LOOP.P + eL - gap, -LW / 2);
+    curb(lp, 0, LOOP.P, LW / 2);
+    // 中島（芝生と木）
+    const isl = new THREE.Mesh(new THREE.CapsuleGeometry(LOOP.r - LW / 2 - 0.05, LOOP.hx * 2, 8, 24), mat(0x9fd68a, { roughness: 1 }));
+    isl.rotation.z = Math.PI / 2; isl.scale.set(0.08, 1, 1); isl.position.set(LOOP.cx, 0.06, LOOP.cz); isl.receiveShadow = true; scene.add(isl);
+    tree(LOOP.cx - 0.8, LOOP.cz, 0.75); tree(LOOP.cx + 0.8, LOOP.cz, 0.75); tree(LOOP.cx, LOOP.cz - 0.1, 0.6);
+    // ゲートの看板
+    const gp = loopPoint(gU);
+    const gs = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex('のりば', '#ff7eb6', '#fff', 192, 72, 38), depthTest: false })); gs.scale.set(1.2, 0.45, 1); gs.position.set(gp.x, 0.9, gp.z + 0.55); gs.renderOrder = 9; scene.add(gs);
+    // 待機列（左右）
+    for (const sd of ['L', 'R']) { const fp = s => feedPath(sd, s); const W2 = FEED_LANES * FEED_W + 0.25; band(fp, FEEDS[sd].L, W2, 0.05, 0xc5cad8); curb(fp, 0.25, FEEDS[sd].L, W2 / 2); curb(fp, 0.25, FEEDS[sd].L, -W2 / 2); }
+    this.feedLabel = {};
+    for (const sd of ['L', 'R']) { const end = FEEDS[sd].pl[3]; const sp = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false })); sp.scale.set(0.9, 0.45, 1); sp.position.set(end[0], 0.9, end[1] + 0.4); sp.renderOrder = 9; scene.add(sp); this.feedLabel[sd] = { sp, key: '' }; }
     // 乗客（インスタンス描画）
-    const n = CROWD_VISIBLE + 4;
+    const n = FEED_VISIBLE * 2 + LOOP.N * LOOP.lanes + 8;
     this.crowd = {
       body: new THREE.InstancedMesh(this.PG.body, mat(0xffffff, { roughness: 0.45 }), n),
       face: new THREE.InstancedMesh(this.PG.face, M.black, n),
@@ -242,7 +275,7 @@ export class View {
     renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
     const pitch = 56 * Math.PI / 180, dir = new THREE.Vector3(0, Math.sin(pitch), Math.cos(pitch));
     const pts = [];
-    for (const x of [-PLAZA.hx - 0.7, PLAZA.hx + 0.7]) for (const z of [RING.bottom + 0.55, CROWD_Z0 - CROWD_GAP * (CROWD_ROWS - 1) - 0.45]) for (const y of [0, 0.6]) pts.push(new THREE.Vector3(x, y, z));
+    for (const x of [-PLAZA.hx - 0.7, PLAZA.hx + 0.7]) for (const z of [RING.bottom + 0.55, FEED_TOP - 0.25 - 0.45]) for (const y of [0, 0.6]) pts.push(new THREE.Vector3(x, y, z));
     const target = new THREE.Vector3(0, 0, -3); let d = 40;
     for (let it = 0; it < 80; it++) {
       camera.position.copy(target).addScaledVector(dir, d); camera.lookAt(target); camera.updateMatrixWorld();
@@ -258,9 +291,9 @@ export class View {
   load(game) {
     for (const v of this.vehicles.values()) scene.remove(v.obj);
     this.vehicles.clear();
-    for (const f of this.flying) scene.remove(f.obj); this.flying = [];
+    for (const f of this.flying) { f.obj.visible = false; this.walkPool.push(f.obj); } this.flying = [];
     this.game = game;
-    this.qDisp = 0;
+    this.feedDisp = game.feed;
     game.vehicles.forEach((v, i) => {
       const g = this.GEO[v.size], obj = new THREE.Group(), inner = new THREE.Group(); obj.add(inner);
       const add = (geo, m, cast = true) => { const me = new THREE.Mesh(geo, m); me.castShadow = cast; me.receiveShadow = true; inner.add(me); return me; };
@@ -339,14 +372,17 @@ export class View {
     const v = this.game.vehicles[id], r = this.vehicles.get(id);
     r.anim = { type: 'lift', t: 0, dur: 1.0, x0: v.x, z0: v.z, a0: headingRot(v.ang), x1: slotX(slot), z1: SLOT_Z, cb };
   }
-  boardPassenger(index, id, cb) {
-    const p = this.passengerPos(index - this.qDisp);
+  boardPassenger(e, cb) { // ゲート正面で降りて、一列になって車まで歩く
+    const id = e.id, lp = loopPoint(e.u), off = (e.lane - (LOOP.lanes - 1) / 2) * LOOP.laneW;
+    const p = { x: lp.x - lp.tz * off, z: lp.z + lp.tx * off };
     const v = this.game.vehicles[id];
-    const g = this.PG;
-    const obj = new THREE.Group();
-    const mb = new THREE.Mesh(g.body, this.CM[v.color].body); mb.castShadow = true; obj.add(mb, new THREE.Mesh(g.face, M.black), new THREE.Mesh(g.white, M.white));
-    scene.add(obj);
-    this.flying.push({ obj, t: 0, dur: 0.32, x0: p.x, z0: p.z, x1: slotX(v.slot), z1: SLOT_Z - 0.3, id, cb });
+    let obj = this.walkPool.pop();
+    if (!obj) { obj = new THREE.Group(); const mb = new THREE.Mesh(this.PG.body, this.CM[0].body); mb.castShadow = true; obj.add(mb, new THREE.Mesh(this.PG.face, M.black), new THREE.Mesh(this.PG.white, M.white)); obj.userData.mb = mb; scene.add(obj); }
+    obj.userData.mb.material = this.CM[v.color].body; obj.visible = true;
+    const sx = slotX(v.slot), door = SLOT_Z - SLOT_LEN / 2 + 0.15;
+    const pts = [[p.x, p.z], [p.x, LOOP.cz + LOOP.r + 0.45], [sx, SLOT_Z - SLOT_LEN / 2 - 0.35], [sx, door]];
+    let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    this.flying.push({ obj, t: 0, dur: Math.max(0.25, L / 7.5), pts, L, id, cb });
   }
   depart(id, cb) { const r = this.vehicles.get(id); r.anim = { type: 'depart', t: 0, dur: 0.75, cb }; this.fxPop(this.game.vehicles[id], '♪'); }
   fxPop(v, ch) {
@@ -356,17 +392,11 @@ export class View {
     sp.position.set(o.x, 1.6, o.z); scene.add(sp);
     this.fx.push({ sp, t: 0, dur: 0.6 });
   }
-  passengerPos(k) { // k=0 が先頭（小数OK）。3列の群衆
-    const P = i => { i = Math.max(0, i); const rank = Math.floor(i / LANES), lane = i % LANES; const p = crowdPath(rank * RANK_SP + 0.25); const off = (lane - (LANES - 1) / 2) * LANE_W; return { x: p.x - p.hz * off, z: p.z + p.hx * off, hx: p.hx, hz: p.hz }; };
-    const k0 = Math.floor(k), f = k - k0, a = P(k0), b = P(k0 + 1);
-    return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, hx: a.hx, hz: a.hz };
-  }
-
   // ---------- 毎フレーム ----------
   update(dt, ev) {
     this.time += dt;
     const G = this.game; if (!G) return;
-    this.qDisp += (G.qi - this.qDisp) * Math.min(1, dt * 9);
+    this.feedDisp += (G.feed - this.feedDisp) * Math.min(1, dt * 8);
     for (const [id, r] of this.vehicles) {
       const v = G.vehicles[id];
       if (r.drop > 0) r.drop = Math.max(0, r.drop - dt);
@@ -386,7 +416,7 @@ export class View {
     }
     for (let i = this.flying.length - 1; i >= 0; i--) {
       const f = this.flying[i]; f.t += dt;
-      if (f.t >= f.dur) { scene.remove(f.obj); this.flying.splice(i, 1); const r = this.vehicles.get(f.id); if (r) r.hop = 0.16; f.cb && f.cb(); }
+      if (f.t >= f.dur) { f.obj.visible = false; this.walkPool.push(f.obj); this.flying.splice(i, 1); const r = this.vehicles.get(f.id); if (r) r.hop = 0.16; f.cb && f.cb(); }
     }
     for (let i = this.fx.length - 1; i >= 0; i--) { const f = this.fx[i]; f.t += dt; const u = f.t / f.dur; f.sp.position.y += dt * 1.5; f.sp.material.opacity = 1 - u; if (u >= 1) { scene.remove(f.sp); this.fx.splice(i, 1); } }
   }
@@ -428,27 +458,50 @@ export class View {
       r.parts.arrow.visible = v.state === 'board';
     }
     // 乗客の群衆
-    const C = this.crowd, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s3 = new THREE.Vector3(1.25, 1.25, 1.25), col = new THREE.Color();
-    const off = G.qi - this.qDisp;
+    const C = this.crowd, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s3 = new THREE.Vector3(1.15, 1.15, 1.15), col = new THREE.Color();
     let n = 0;
-    for (let k = 0; k < C.n && G.qi + k < G.queue.length; k++) {
-      const kk = k + off; if (Math.floor(kk / LANES) * RANK_SP > CROWD_TOTAL - 0.4) break;
-      const p = this.passengerPos(kk), j = G.qi + k;
-      const jx = (hash(j) - 0.5) * 0.08, jz = (hash(j + 3) - 0.5) * 0.08;
-      const bob = Math.abs(Math.sin(T * 5 + j * 0.9)) * 0.04;
-      m4.compose(new THREE.Vector3(p.x + jx, 0.02 + bob, p.z + jz), q.setFromEuler(e.set(0, Math.atan2(p.hz, -p.hx) + (hash(j + 7) - 0.5) * 0.6, 0)), s3);
-      C.body.setMatrixAt(n, m4); C.face.setMatrixAt(n, m4); C.white.setMatrixAt(n, m4);
-      C.body.setColorAt(n, col.set(COLORS[G.queue[j]].body)); n++;
+    const put = (x, z, fx, fz, color, j) => {
+      if (n >= C.n) return;
+      const bob = Math.abs(Math.sin(T * 7 + j * 0.9)) * 0.03;
+      m4.compose(new THREE.Vector3(x + (hash(j) - 0.5) * 0.05, 0.07 + bob, z + (hash(j + 3) - 0.5) * 0.05), q.setFromEuler(e.set(0, Math.atan2(-fz, fx) + (hash(j + 7) - 0.5) * 0.4, 0)), s3);
+      C.body.setMatrixAt(n, m4); C.face.setMatrixAt(n, m4); C.white.setMatrixAt(n, m4); C.body.setColorAt(n, col.set(COLORS[color].body)); n++;
+    };
+    // ループ内（回転しながら歩く）
+    const NL = LOOP.N;
+    for (let lane = 0; lane < LOOP.lanes; lane++) for (let k = 0; k < NL; k++) {
+      const c = G.ring[lane * NL + k]; if (c < 0) continue;
+      const u = ((k + G.offset) % NL) * LOOP.sp, lp = loopPoint(u), o = (lane - (LOOP.lanes - 1) / 2) * LOOP.laneW;
+      put(lp.x - lp.tz * o, lp.z + lp.tx * o, lp.tx, lp.tz, c, lane * 997 + k);
+    }
+    // 待機列（左→右の順に合流）
+    const fd = this.feedDisp;
+    for (const sd of ['L', 'R']) {
+      const i0 = sd === 'L' ? G.feed : Math.max(G.split, G.feed), i1 = sd === 'L' ? G.split : G.queue.length;
+      const base = sd === 'L' ? fd : Math.max(G.split, fd);
+      for (let i = i0; i < i1; i++) {
+        const kk = i - base, rank = Math.floor(kk / FEED_LANES), lane = ((i % FEED_LANES) + FEED_LANES) % FEED_LANES;
+        const sAlong = Math.max(0, kk / FEED_LANES) * FEED_SP + 0.2; if (sAlong > FEEDS[sd].L - 0.1) break;
+        const p = feedPath(sd, sAlong), o = (lane - 1) * FEED_W;
+        put(p.x - p.hz * o, p.z + p.hx * o, -p.hx, -p.hz, G.queue[i], i);
+      }
+      const rest = i1 - i0, L = this.feedLabel[sd], key = String(rest);
+      if (L.key !== key) { L.key = key; if (L.sp.material.map) L.sp.material.map.dispose(); L.sp.material.map = labelTex(rest + '匹', '#6b7280', '#fff'); L.sp.material.needsUpdate = true; }
+      L.sp.visible = rest > 0;
     }
     for (const k of ['body', 'face', 'white']) { C[k].count = n; C[k].instanceMatrix.needsUpdate = true; }
     if (C.body.instanceColor) C.body.instanceColor.needsUpdate = true;
     // 飛び乗り中の乗客
-    for (const f of this.flying) { const u = eio(f.t / f.dur); f.obj.position.set(f.x0 + (f.x1 - f.x0) * u, Math.sin(u * Math.PI) * 1.1 + u * 0.4, f.z0 + (f.z1 - f.z0) * u); f.obj.scale.setScalar(1.25 * (1 - u * 0.6)); f.obj.rotation.y = Math.atan2(-(f.z1 - f.z0), f.x1 - f.x0); }
+    for (const f of this.flying) {
+      let d = (f.t / f.dur) * f.L, i = 1, x = f.pts[0][0], z = f.pts[0][1], dx = 1, dz = 0;
+      for (; i < f.pts.length; i++) { const A = f.pts[i - 1], B = f.pts[i], l = Math.hypot(B[0] - A[0], B[1] - A[1]); dx = B[0] - A[0]; dz = B[1] - A[1]; if (d <= l || i === f.pts.length - 1) { const u = l ? Math.min(1, d / l) : 1; x = A[0] + dx * u; z = A[1] + dz * u; break; } d -= l; }
+      const end = f.t / f.dur > 0.85 ? (1 - (f.t / f.dur - 0.85) / 0.15) : 1;
+      f.obj.position.set(x, 0.08 + Math.abs(Math.sin(f.t * 22)) * 0.07, z); f.obj.rotation.y = Math.atan2(-dz, dx); f.obj.scale.setScalar(1.15 * Math.max(0.05, end));
+    }
     // 駐車場
     for (let i = 0; i < 8; i++) {
       const S = this.slots[i], locked = i !== VIP && i >= G.open, id = G.slots[i];
       S.m.material = i === VIP ? M.vip : locked ? M.slotLock : M.slot;
-      S.m.position.y = 0.04 + (i === VIP && this.vipMode ? Math.abs(Math.sin(T * 6)) * 0.08 : 0);
+      S.m.position.y = 0.075 + (i === VIP && this.vipMode ? Math.abs(Math.sin(T * 6)) * 0.08 : 0);
       S.sign.visible = (locked || i === VIP) && id < 0;
       const v = id >= 0 ? G.vehicles[id] : null, show = v && (v.state === 'parked' || v.state === 'departing') && !(this.vehicles.get(id).anim && this.vehicles.get(id).anim.type === 'depart');
       S.badge.visible = !!show;

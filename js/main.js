@@ -22,7 +22,7 @@ const LOGIN_REWARDS=[
 ];
 const QUEST_POOL=[
   {id:'clear',  text:n=>`ステージを${n}回クリア`, goal:3,  reward:{slot:1}},
-  {id:'fish',   text:n=>`乗客の猫を${n}匹のせる`,     goal:200,reward:{shuffle:1}},
+  {id:'fish',   text:n=>`乗客の猫を${n}匹のせる`,     goal:400,reward:{shuffle:1}},
   {id:'cats',   text:n=>`満員の車を${n}台送り出す`, goal:30, reward:{vip:1}},
   {id:'noitem', text:n=>`アイテムなしで${n}回クリア`,goal:2,reward:{coins:80}},
   {id:'item',   text:n=>`アイテムを${n}回使う`,   goal:2,  reward:{coins:50}},
@@ -110,14 +110,12 @@ function loop(now){
   const dt=Math.min(0.05,(now-last)/1000);last=now;
   if(game){
     view.update(dt,ev);
-    boardTimer-=dt;
-    if(boardTimer<=0&&!over){
-      const b=game.nextBoarding();
-      if(b){
-        boardTimer=0.07;
-        view.boardPassenger(b.index,b.id,()=>{
-          const full=game.boarded(b.id);SFX.pop();S.stats.fish++;fishBuf++;
-          if(full){game.depart(b.id);SFX.full();view.depart(b.id,()=>{game.departed(b.id);S.stats.cats++;questEvent('cats');});}
+    if(!over){
+      for(const e of game.update(dt)){
+        if(e.type!=='board')continue;
+        view.boardPassenger(e,()=>{
+          const full=game.boarded(e.id);SFX.pop();S.stats.fish++;fishBuf++;
+          if(full){game.depart(e.id);SFX.full();view.depart(e.id,()=>{game.departed(e.id);S.stats.cats++;questEvent('cats');});}
         });
       }
     }
@@ -158,7 +156,7 @@ function onWin(){
 function onFail(){
   SFX.fail();questEvent('fail');
   const can=game.open<MAX_SLOTS;
-  modal(`<div class="big">🙀</div><h2>駐車場がいっぱい…</h2><p>先頭の猫が乗れる車がないよ。</p>
+  modal(`<div class="big">🙀</div><h2>駐車場がいっぱい…</h2><p>ループの猫が乗れる車がないよ。</p>
    ${can?`<button class="btn green" ${S.items.slot>0?'':'disabled'} onclick="continueWith('item')">🅿️ 駐車場を追加して続ける（所持 ${S.items.slot}）</button>
    <button class="btn" ${S.coins>=60?'':'disabled'} onclick="continueWith('coin')">🪙60 で駐車場を追加して続ける</button>`:''}
    <button class="btn sub" onclick="closeModal();startLevel(S.lv)">🔄 やり直す</button>`);
@@ -217,9 +215,9 @@ function showHelp(cb){
   modal(`<h2>あそびかた</h2><div class="big">🚌🐱</div>
    <p style="text-align:left;font-size:14px">① 猫の車をタップすると、<b>屋根の矢印の向き</b>に走り出すよ。<br>
    ② 前に車がいるとぶつかって戻ってくる。<b>出られる車から順番に</b>動かして渋滞をほどこう。<br>
-   ③ 外に出た車は道路を回って<b>駐車場</b>へ。並んでいる<b>同じ色の猫</b>が乗っていくよ（4・6・10人乗り）。<br>
+   ③ 外に出た車は道路を回って<b>駐車場</b>へ。中央のループをグルグル回る猫のうち、<b>のりばの正面に来た同じ色の猫</b>だけが乗るよ（8・12・20人乗り）。左上の列がなくなったら右上の列がループに入るよ。<br>
    ④ 満員になった車は出発して駐車場が空く。<br>
-   ⑤ 駐車場が全部うまって、先頭の猫が乗れる車がないと失敗！</p>
+   ⑤ 駐車場が全部うまって、ループの猫がどの車にも乗れないと失敗！</p>
    <p style="text-align:left;font-size:13px">🅿️駐車場+1：枠をふやす　🏗️VIPクレーン：塞がれた車も1台つり上げる　🎨色シャッフル：盤面の車の色を入れ替え<br>アイテムはログインボーナス・デイリークエスト・ショップで手に入るよ。</p>
    <button class="btn" onclick="closeModal();${cb?'afterLogin()':''}">はじめる</button>`);
 }
