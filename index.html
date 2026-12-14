@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="にゃん渋滞">
+<meta name="theme-color" content="#ffe8cc">
+<title>にゃんこ渋滞フィーバー</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;overflow:hidden;background:#ffe8cc;font-family:-apple-system,"Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP",sans-serif;color:#5c3d2e;touch-action:manipulation}
+#app{position:fixed;inset:0;display:flex;flex-direction:column}
+#hud{display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 6px) 10px 6px;background:linear-gradient(#ffd8a8,#ffe8cc)}
+.lv{font-weight:800;font-size:20px;background:#fff;border-radius:14px;padding:4px 12px;box-shadow:0 2px 0 #e8a87c}
+.coins{font-weight:800;font-size:16px;background:#fff;border-radius:14px;padding:5px 10px;box-shadow:0 2px 0 #e8a87c}
+.hbtns{margin-left:auto;display:flex;gap:6px}
+.hbtns button{position:relative;width:40px;height:40px;border:none;border-radius:12px;background:#fff;font-size:20px;box-shadow:0 2px 0 #e8a87c}
+.dot{position:absolute;top:-3px;right:-3px;width:12px;height:12px;border-radius:50%;background:#ff4d4f;border:2px solid #fff;display:none}
+.dot.on{display:block}
+#cv{flex:1;width:100%;min-height:0;display:block;touch-action:none}
+#items{display:flex;gap:8px;justify-content:center;padding:6px 8px calc(env(safe-area-inset-bottom) + 8px);background:linear-gradient(#ffe8cc,#ffd8a8)}
+.item{position:relative;flex:1;max-width:96px;height:64px;border:none;border-radius:16px;background:#fff;box-shadow:0 3px 0 #e8a87c;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#5c3d2e;font-family:inherit}
+.item:active,.hbtns button:active{transform:translateY(2px);box-shadow:0 1px 0 #e8a87c}
+.item .ic{font-size:24px;line-height:1}
+.item .nm{font-size:11px;font-weight:700;margin-top:3px}
+.item .cnt{position:absolute;top:-6px;right:-4px;min-width:22px;height:22px;border-radius:11px;background:#ff8787;color:#fff;font-size:12px;line-height:22px;padding:0 5px;border:2px solid #fff}
+.item.active{background:#ffe066;box-shadow:0 0 0 3px #fab005}
+.item.empty .cnt{background:#adb5bd}
+#modal{position:fixed;inset:0;background:rgba(60,30,10,.45);display:flex;align-items:center;justify-content:center;z-index:10}
+#modal.hidden{display:none}
+.box{width:min(92vw,380px);max-height:86vh;overflow:auto;background:#fff8f0;border-radius:24px;padding:20px 18px;box-shadow:0 6px 0 #e8a87c;text-align:center}
+.box h2{margin:0 0 12px;font-size:22px}
+.box p{margin:8px 0;line-height:1.6}
+.btn{display:block;width:100%;margin:10px 0 0;padding:13px;border:none;border-radius:16px;font-size:17px;font-weight:800;font-family:inherit;background:#ff922b;color:#fff;box-shadow:0 3px 0 #d9480f}
+.btn.sub{background:#fff;color:#5c3d2e;box-shadow:0 3px 0 #e8a87c}
+.btn.green{background:#51cf66;box-shadow:0 3px 0 #2b8a3e}
+.btn:disabled{opacity:.45}
+.cal{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.cal div{background:#fff;border-radius:12px;padding:6px 2px;font-size:12px;box-shadow:0 2px 0 #e8a87c}
+.cal div b{display:block;font-size:20px;margin:2px 0}
+.cal div.got{opacity:.45}
+.cal div.today{background:#ffe066;box-shadow:0 0 0 3px #fab005}
+.q{display:flex;align-items:center;gap:8px;background:#fff;border-radius:14px;padding:10px;margin:8px 0;text-align:left;box-shadow:0 2px 0 #e8a87c}
+.q .t{flex:1;font-size:14px;font-weight:700}
+.q .bar{height:8px;background:#f1e3d3;border-radius:4px;margin-top:5px;overflow:hidden}
+.q .bar i{display:block;height:100%;background:#ffa94d}
+.q .r{font-size:12px;color:#a0714f;margin-top:3px}
+.q button{border:none;border-radius:12px;padding:8px 10px;font-weight:800;font-family:inherit;background:#51cf66;color:#fff;font-size:13px}
+.q button:disabled{background:#ced4da}
+.shop{display:flex;align-items:center;gap:10px;background:#fff;border-radius:14px;padding:10px;margin:8px 0;box-shadow:0 2px 0 #e8a87c;text-align:left}
+.shop .ic{font-size:28px}.shop .t{flex:1;font-weight:700;font-size:14px}.shop .t small{display:block;font-weight:400;color:#a0714f}
+.shop button{border:none;border-radius:12px;padding:8px 10px;font-weight:800;font-family:inherit;background:#ff922b;color:#fff}
+.shop button:disabled{background:#ced4da}
+#toast{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);background:rgba(60,30,10,.85);color:#fff;padding:10px 18px;border-radius:20px;font-weight:700;opacity:0;transition:opacity .25s;pointer-events:none;z-index:20;white-space:nowrap}
+#toast.on{opacity:1}
+.big{font-size:56px;margin:4px 0}
+.reward{display:inline-block;background:#fff;border-radius:12px;padding:6px 10px;margin:3px;font-weight:800;box-shadow:0 2px 0 #e8a87c}
+.row{display:flex;gap:8px}.row .btn{flex:1}
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="hud">
+    <div class="lv">Lv <span id="lvNum">1</span></div>
+    <div class="coins">🪙 <span id="coinNum">0</span></div>
+    <div class="hbtns">
+      <button id="btnLogin" aria-label="ログインボーナス">🎁</button>
+      <button id="btnQuest" aria-label="クエスト">📜<i id="questDot" class="dot"></i></button>
+      <button id="btnShop" aria-label="ショップ">🛒</button>
+      <button id="btnMenu" aria-label="設定">⚙️</button>
+    </div>
+  </header>
+  <canvas id="cv"></canvas>
+  <footer id="items">
+    <button class="item" data-item="slot"><span class="ic">🛋️</span><span class="nm">座布団+1</span><b class="cnt">0</b></button>
+    <button class="item" data-item="vip"><span class="ic">🫳</span><span class="nm">だっこ</span><b class="cnt">0</b></button>
+    <button class="item" data-item="shuffle"><span class="ic">🎨</span><span class="nm">毛色チェンジ</span><b class="cnt">0</b></button>
+    <button class="item" id="btnRetry"><span class="ic">🔄</span><span class="nm">やり直し</span></button>
+  </footer>
+</div>
+<div id="modal" class="hidden"><div class="box" id="modalBox"></div></div>
+<div id="toast"></div>
+
+<script>
+'use strict';
+/* =========================================================
+   にゃんこ渋滞フィーバー  (個人用・広告なし)
+   ========================================================= */
+const COLS = 9, ROWS = 11, MAX_SLOTS = 7, VIP = 7, BASE_SLOTS = 4;
+const COLORS = [
+  {body:'#ff8a80', dark:'#d9534f', light:'#ffc9c4'},  // 赤
+  {body:'#ffb347', dark:'#e07b00', light:'#ffd9a3'},  // オレンジ
+  {body:'#ffe066', dark:'#d4a800', light:'#fff2b3'},  // 黄
+  {body:'#7bd88f', dark:'#2f9e44', light:'#c3f0cc'},  // 緑
+  {body:'#66d9e8', dark:'#1098ad', light:'#c5f3f9'},  // 水色
+  {body:'#74a9f7', dark:'#1c64d1', light:'#c6dcfc'},  // 青
+  {body:'#b197fc', dark:'#7048e8', light:'#ddd2fe'},  // 紫
+  {body:'#f7a1c4', dark:'#d6336c', light:'#fcd6e5'},  // ピンク
+];
+const DIRS = [[1,0],[0,1],[-1,0],[0,-1]]; // 右,下,左,上
+const capOf = L => L === 2 ? 4 : 6;
+
+/* ---------- 乱数 ---------- */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+/* ---------- 盤面の形 ---------- */
+const MASKS = [
+  ()=>true,
+  (x,y)=>x*x+y*y<=1.08,                                   // まる
+  (x,y)=>Math.abs(x)+Math.abs(y)<=1.25,                   // ひし形
+  (x,y)=>{const X=x*1.2,Y=-y*1.25+0.25;const a=X*X+Y*Y-1;return a*a*a-X*X*Y*Y*Y<=0;}, // ハート
+  (x,y)=>{ // ねこ顔
+    if(x*x/1.0+(y-0.15)*(y-0.15)/0.75<=1) return true;
+    if(y<-0.35 && Math.abs(x)>0.35 && Math.abs(x)<0.95 && (y+1) > (Math.abs(Math.abs(x)-0.65))*2.2) return true;
+    return false;},
+  (x,y)=>!(Math.abs(x)<0.3&&Math.abs(y)<0.3),             // ドーナツ角
+];
+function maskFn(id){const f=MASKS[id];return (c,r)=>f((c+0.5)/COLS*2-1,(r+0.5)/ROWS*2-1);}
+
+/* ---------- 盤面ロジック ---------- */
+function catCells(cat){const d=DIRS[cat.dir];const a=[];for(let k=0;k<cat.L;k++)a.push([cat.c+d[0]*k,cat.r+d[1]*k]);return a;}
+function buildOcc(cats,alive){const o=new Int16Array(COLS*ROWS).fill(-1);cats.forEach((c,i)=>{if(alive&&!alive[i])return;for(const [x,y] of catCells(c))o[y*COLS+x]=i;});return o;}
+// 進行方向に何マス進めるか / 盤外に出られるか
+function scanPath(cat,occ,self){
+  const d=DIRS[cat.dir];let x=cat.c+d[0]*(cat.L-1),y=cat.r+d[1]*(cat.L-1),free=0;
+  while(true){x+=d[0];y+=d[1];
+    if(x<0||y<0||x>=COLS||y>=ROWS)return {clear:true,steps:free};
+    const v=occ[y*COLS+x];if(v>=0&&v!==self)return {clear:false,steps:free,blocker:v};
+    free++;}
+}
+function exitOrder(cats,rnd){
+  const alive=cats.map(()=>true),order=[];
+  while(order.length<cats.length){
+    const occ=buildOcc(cats,alive),avail=[];
+    for(let i=0;i<cats.length;i++)if(alive[i]&&scanPath(cats[i],occ,i).clear)avail.push(i);
+    if(!avail.length)return null;
+    if(rnd){const i=avail[Math.floor(rnd()*avail.length)];alive[i]=false;order.push(i);}
+    else for(const i of avail){alive[i]=false;order.push(i);}
+  }
+  return order;
+}
+function levelParams(lv){
+  return {
+    nCats: Math.min(7+Math.floor(lv*1.7),40),
+    nColors: Math.min(3+Math.floor((lv-1)/2),8),
+    win: lv<=2?1:lv<=6?2:3,
+    p3: Math.min(0.15+lv*0.03,0.5),
+  };
+}
+function genLevel(lv){
+  const rnd=mulberry32(lv*9973+12345);
+  const p=levelParams(lv);
+  const maskId=lv<=2?0:1+Math.floor(rnd()*(MASKS.length-1));
+  const inMask=maskFn(maskId);
+  const cats=[],occ=new Int16Array(COLS*ROWS).fill(-1);
+  let tries=0;
+  while(cats.length<p.nCats&&tries<6000){
+    tries++;
+    const L=rnd()<p.p3?3:2,dir=Math.floor(rnd()*4);
+    const cat={c:Math.floor(rnd()*COLS),r:Math.floor(rnd()*ROWS),L,dir};
+    const cells=catCells(cat);
+    if(cells.some(([x,y])=>x<0||y<0||x>=COLS||y>=ROWS||occ[y*COLS+x]>=0||!inMask(x,y)))continue;
+    cats.push(cat);
+    if(!exitOrder(cats,null)){cats.pop();continue;}
+    for(const [x,y] of cells)occ[y*COLS+x]=cats.length-1;
+  }
+  // 色
+  const palette=[...Array(8).keys()].sort(()=>rnd()-0.5).slice(0,p.nColors);
+  cats.forEach((c,i)=>c.color=palette[i<palette.length?i:Math.floor(rnd()*palette.length)]);
+  // お魚の列（クリア可能な脱出順から作る）
+  const order=exitOrder(cats,rnd),queue=[],active=[];let k=0;
+  while(k<order.length||active.length){
+    while(active.length<p.win&&k<order.length){const ci=order[k++];active.push({ci,left:capOf(cats[ci].L)});}
+    const a=active[Math.floor(rnd()*active.length)];
+    const n=Math.min(a.left,1+Math.floor(rnd()*3));
+    for(let j=0;j<n;j++)queue.push(cats[a.ci].color);
+    a.left-=n;if(!a.left)active.splice(active.indexOf(a),1);
+  }
+  return {cats,queue,maskId};
+}
+
+/* ---------- セーブ ---------- */
+const SAVE_KEY='nyanjam_v1';
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();};
+let S=load();
+function load(){
+  let s=null;try{s=JSON.parse(localStorage.getItem(SAVE_KEY));}catch(e){}
+  const def={lv:1,coins:0,items:{slot:2,vip:2,shuffle:2},login:{last:'',day:0},quests:{date:'',list:[],bonus:false},stats:{clears:0,fish:0,cats:0},sound:true,tutorial:false};
+  if(!s)return def;
+  return Object.assign(def,s,{items:Object.assign(def.items,s.items||{}),stats:Object.assign(def.stats,s.stats||{})});
+}
+function save(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(S));}catch(e){}}
+
+/* ---------- ログボ・クエスト ---------- */
+const LOGIN_REWARDS=[
+  {coins:50},{shuffle:1},{slot:1},{coins:100},{vip:1},{slot:2},{slot:2,vip:2,shuffle:2,coins:200}
+];
+const QUEST_POOL=[
+  {id:'clear',  text:n=>`ステージを${n}回クリア`, goal:3,  reward:{slot:1}},
+  {id:'fish',   text:n=>`お魚を${n}匹あげる`,     goal:200,reward:{shuffle:1}},
+  {id:'cats',   text:n=>`ねこを${n}匹おくり出す`, goal:50, reward:{vip:1}},
+  {id:'noitem', text:n=>`アイテムなしで${n}回クリア`,goal:2,reward:{coins:80}},
+  {id:'item',   text:n=>`アイテムを${n}回使う`,   goal:2,  reward:{coins:50}},
+  {id:'streak', text:n=>`失敗せずに${n}連続クリア`,goal:3, reward:{slot:1,vip:1}},
+];
+const QUEST_BONUS={slot:1,vip:1,shuffle:1,coins:100};
+function rewardText(r){const a=[];if(r.coins)a.push('🪙'+r.coins);if(r.slot)a.push('🛋️×'+r.slot);if(r.vip)a.push('🫳×'+r.vip);if(r.shuffle)a.push('🎨×'+r.shuffle);return a.join(' ');}
+function grant(r){for(const k in r){if(k==='coins')S.coins+=r[k];else S.items[k]=(S.items[k]||0)+r[k];}save();refreshHud();}
+function ensureQuests(){
+  const t=today();
+  if(S.quests.date===t)return;
+  const seed=t.split('-').reduce((a,b)=>a*31+ +b,7);const rnd=mulberry32(seed);
+  const pool=[...QUEST_POOL].sort(()=>rnd()-0.5).slice(0,3);
+  S.quests={date:t,list:pool.map(q=>({id:q.id,prog:0,claimed:false})),bonus:false,streak:0};
+  save();
+}
+function questDef(id){return QUEST_POOL.find(q=>q.id===id);}
+function questEvent(id,n=1){
+  ensureQuests();
+  for(const q of S.quests.list){
+    if(id==='fail'&&q.id==='streak'){if(q.prog<questDef('streak').goal)q.prog=0;continue;}
+    if(q.id===id)q.prog=Math.min(questDef(id).goal,q.prog+n);
+  }
+  save();refreshHud();
+}
+function questClaimable(){ensureQuests();return S.quests.list.some(q=>!q.claimed&&q.prog>=questDef(q.id).goal)||(!S.quests.bonus&&S.quests.list.every(q=>q.claimed));}
+
+/* ---------- サウンド ---------- */
+let AC=null;
+function ac(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){}}if(AC&&AC.state==='suspended')AC.resume();return AC;}
+function tone(f0,f1,dur,type='sine',vol=0.15,delay=0){
+  if(!S.sound)return;const a=ac();if(!a)return;const t=a.currentTime+delay;
+  const o=a.createOscillator(),g=a.createGain();o.type=type;o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f1,t+dur);
+  g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+0.02);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  o.connect(g).connect(a.destination);o.start(t);o.stop(t+dur+0.05);
+}
+const SFX={
+  tap:()=>tone(500,900,0.08,'triangle',0.12),
+  meow:()=>{tone(700,1100,0.12,'sine',0.12);tone(1100,600,0.22,'sine',0.12,0.11);},
+  bump:()=>tone(180,90,0.12,'square',0.08),
+  eat:()=>tone(1200,1500,0.05,'sine',0.05),
+  full:()=>{tone(880,1320,0.1,'triangle',0.1);tone(1320,1760,0.12,'triangle',0.1,0.08);},
+  win:()=>[523,659,784,1047].forEach((f,i)=>tone(f,f,0.18,'triangle',0.12,i*0.12)),
+  fail:()=>[392,330,262].forEach((f,i)=>tone(f,f*0.97,0.22,'triangle',0.12,i*0.16)),
+  item:()=>{tone(600,1200,0.15,'sine',0.12);},
+};
+
+/* ---------- ゲーム状態 ---------- */
+let G=null;
+function startLevel(lv){
+  const d=genLevel(lv);
+  G={
+    lv,maskId:d.maskId,inMask:maskFn(d.maskId),
+    cats:d.cats.map(c=>Object.assign({},c,{cap:capOf(c.L),count:0,incoming:0,state:'board',slot:-1,t:0,bump:null})),
+    queue:d.queue,qi:0,qDisp:0,
+    slots:Array(8).fill(-1),open:BASE_SLOTS,
+    fishes:[],vipMode:false,itemsUsed:false,over:false,eatTimer:0,shake:0,slotShake:0,
+  };
+  G.occ=buildOcc(G.cats);
+  refreshHud();
+}
+
+/* ---------- レイアウト ---------- */
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+let W=0,H=0,DPR=1,LY={};
+function resize(){
+  DPR=Math.min(window.devicePixelRatio||1,3);
+  const r=cv.getBoundingClientRect();W=r.width;H=r.height;
+  cv.width=Math.round(W*DPR);cv.height=Math.round(H*DPR);
+  const pad=10;
+  const qH=Math.max(84,Math.min(130,H*0.17));
+  const sH=Math.max(70,Math.min(104,H*0.14));
+  const bTop=qH+sH+8, bH=H-bTop-pad;
+  const cs=Math.floor(Math.min((W-pad*2)/COLS,bH/ROWS));
+  LY={qH,sH,sY:qH,cs,bx:Math.floor((W-cs*COLS)/2),by:Math.floor(bTop+(bH-cs*ROWS)/2)};
+  // スロット（VIP + 7）
+  const sw=Math.min((W-16)/8,62);
+  LY.sw=sw;LY.slotX=i=>{const idx=i===VIP?0:i+1;return (W-sw*8)/2+sw*idx+sw/2;};
+  LY.slotY=qH+sH*0.46;LY.slotH=sH*0.78;
+  // 列
+  LY.fishSp=Math.max(16,Math.min(24,W/18));LY.perRow=Math.floor((W-40)/LY.fishSp);
+  LY.qRows=3;LY.rowY=k=>qH-16-k*((qH-30)/2.2);
+}
+window.addEventListener('resize',resize);
+
+function queuePos(t){ // t=0 が先頭
+  const pr=LY.perRow;let row=Math.floor(t/pr);const w=t-row*pr;
+  const x0=20+LY.fishSp/2;
+  if(w>pr-1){const u=w-(pr-1);const x=row%2===0?x0+(pr-1)*LY.fishSp:x0;return {x,y:LY.rowY(row)+(LY.rowY(row+1)-LY.rowY(row))*u};}
+  const x=row%2===0?x0+w*LY.fishSp:x0+(pr-1-w)*LY.fishSp;
+  return {x,y:LY.rowY(Math.max(0,row))};
+}
+
+/* ---------- 描画 ---------- */
+function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+function drawCat(cx,cy,ang,len,wid,col,opt={}){
+  const C=COLORS[col];
+  ctx.save();ctx.translate(cx,cy);ctx.rotate(ang);if(opt.alpha!=null)ctx.globalAlpha=opt.alpha;
+  const hl=len/2,hw=wid/2;
+  // しっぽ
+  ctx.strokeStyle=C.dark;ctx.lineCap='round';ctx.lineWidth=wid*0.17;
+  ctx.beginPath();ctx.moveTo(-hl+wid*0.35,hw*0.1);ctx.quadraticCurveTo(-hl-wid*0.12,hw*0.1,-hl+wid*0.02,-hw*0.78);ctx.stroke();
+  // 影
+  ctx.fillStyle='rgba(90,50,20,.18)';rr(-hl+wid*0.12,-hw*0.78+wid*0.08,len-wid*0.55,hw*1.56,hw*0.78);ctx.fill();
+  // 胴体
+  ctx.fillStyle=C.body;rr(-hl+wid*0.12,-hw*0.8,len-wid*0.55,hw*1.6,hw*0.78);ctx.fill();
+  ctx.strokeStyle=C.dark;ctx.lineWidth=Math.max(1,wid*0.05);ctx.stroke();
+  // しま
+  ctx.strokeStyle=C.dark;ctx.globalAlpha*=0.35;ctx.lineWidth=wid*0.08;
+  for(let s=-hl+wid*0.55;s<hl-wid*0.95;s+=wid*0.38){ctx.beginPath();ctx.moveTo(s,-hw*0.78);ctx.lineTo(s+wid*0.06,-hw*0.3);ctx.stroke();ctx.beginPath();ctx.moveTo(s,hw*0.78);ctx.lineTo(s+wid*0.06,hw*0.3);ctx.stroke();}
+  ctx.globalAlpha=opt.alpha!=null?opt.alpha:1;
+  // 頭
+  const r=hw*0.98,hx=hl-r*0.98;
+  ctx.fillStyle=C.body;ctx.strokeStyle=C.dark;
+  for(const s of [-1,1]){ // 耳
+    ctx.beginPath();
+    ctx.moveTo(hx+Math.cos(s*0.35)*r*0.85,Math.sin(s*0.35)*r*0.85);
+    ctx.lineTo(hx+Math.cos(s*0.95)*r*1.5,Math.sin(s*0.95)*r*1.5);
+    ctx.lineTo(hx+Math.cos(s*1.45)*r*0.85,Math.sin(s*1.45)*r*0.85);ctx.closePath();ctx.fill();ctx.stroke();
+    ctx.fillStyle='#ffb3c6';ctx.beginPath();
+    ctx.moveTo(hx+Math.cos(s*0.55)*r*0.9,Math.sin(s*0.55)*r*0.9);
+    ctx.lineTo(hx+Math.cos(s*0.95)*r*1.32,Math.sin(s*0.95)*r*1.32);
+    ctx.lineTo(hx+Math.cos(s*1.3)*r*0.9,Math.sin(s*1.3)*r*0.9);ctx.closePath();ctx.fill();ctx.fillStyle=C.body;
+  }
+  ctx.beginPath();ctx.arc(hx,0,r,0,Math.PI*2);ctx.fill();ctx.stroke();
+  // 口元
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.ellipse(hx+r*0.45,0,r*0.38,r*0.5,0,0,Math.PI*2);ctx.fill();
+  // 目
+  const happy=opt.happy;
+  for(const s of [-1,1]){
+    if(happy){ctx.strokeStyle='#3b2314';ctx.lineWidth=Math.max(1.2,r*0.12);ctx.beginPath();ctx.arc(hx+r*0.1,s*r*0.4,r*0.16,-Math.PI/2-1,-Math.PI/2+1,false);ctx.stroke();}
+    else{ctx.fillStyle='#3b2314';ctx.beginPath();ctx.arc(hx+r*0.12,s*r*0.4,r*0.17,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(hx+r*0.17,s*r*0.4-r*0.06,r*0.06,0,Math.PI*2);ctx.fill();}
+  }
+  ctx.fillStyle='#ff6b8b';ctx.beginPath();ctx.moveTo(hx+r*0.62,-r*0.1);ctx.lineTo(hx+r*0.62,r*0.1);ctx.lineTo(hx+r*0.75,0);ctx.closePath();ctx.fill();
+  // ひげ
+  ctx.strokeStyle='rgba(60,35,20,.55)';ctx.lineWidth=Math.max(0.8,r*0.05);
+  for(const s of [-1,1])for(const k of [-0.15,0.15]){ctx.beginPath();ctx.moveTo(hx+r*0.55,s*r*0.35);ctx.lineTo(hx+r*0.85+k*r,s*r*1.05);ctx.stroke();}
+  // 矢印
+  if(opt.arrow){
+    const ax=(-hl+wid*0.12+hx-r)/2;
+    ctx.fillStyle='rgba(255,255,255,.92)';ctx.beginPath();
+    ctx.moveTo(ax+wid*0.22,0);ctx.lineTo(ax-wid*0.08,-wid*0.2);ctx.lineTo(ax-wid*0.08,-wid*0.07);ctx.lineTo(ax-wid*0.25,-wid*0.07);
+    ctx.lineTo(ax-wid*0.25,wid*0.07);ctx.lineTo(ax-wid*0.08,wid*0.07);ctx.lineTo(ax-wid*0.08,wid*0.2);ctx.closePath();ctx.fill();
+  }
+  ctx.restore();
+}
+function drawFish(x,y,s,col,ang=0){
+  const C=COLORS[col];ctx.save();ctx.translate(x,y);ctx.rotate(ang);
+  ctx.fillStyle=C.dark;ctx.beginPath();ctx.moveTo(-s*0.35,0);ctx.lineTo(-s*0.75,-s*0.32);ctx.lineTo(-s*0.75,s*0.32);ctx.closePath();ctx.fill();
+  ctx.fillStyle=C.body;ctx.beginPath();ctx.ellipse(0,0,s*0.5,s*0.3,0,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle=C.dark;ctx.lineWidth=1;ctx.stroke();
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(s*0.25,-s*0.06,s*0.09,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#222';ctx.beginPath();ctx.arc(s*0.27,-s*0.06,s*0.045,0,Math.PI*2);ctx.fill();
+  ctx.restore();
+}
+function cellCenter(c,r){return {x:LY.bx+(c+0.5)*LY.cs,y:LY.by+(r+0.5)*LY.cs};}
+function catBoardPose(cat){
+  const cells=catCells(cat),a=cellCenter(...cells[0]),b=cellCenter(...cells[cells.length-1]);
+  return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,ang:cat.dir*Math.PI/2};
+}
+const ease=t=>t<0?0:t>1?1:1-Math.pow(1-t,3);
+const easeIO=t=>t<0?0:t>1?1:t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+function lerpAng(a,b,t){let d=((b-a)%(Math.PI*2)+Math.PI*3)%(Math.PI*2)-Math.PI;return a+d*t;}
+
+function catPose(cat){
+  const cs=LY.cs;
+  if(cat.state==='board'){
+    const p=catBoardPose(cat);
+    if(cat.bump){const k=cat.bump;const u=k.t/k.dur;const off=(u<0.5?easeIO(u*2):easeIO((1-u)*2))*k.dist;const d=DIRS[cat.dir];p.x+=d[0]*off;p.y+=d[1]*off;}
+    if(cat.wiggle){p.ang+=Math.sin(cat.wiggle*40)*0.08*Math.min(1,cat.wiggle*5);}
+    return Object.assign(p,{len:cat.L*cs-cs*0.12,wid:cs*0.82,arrow:true});
+  }
+  const sx=LY.slotX(cat.slot),sy=LY.slotY,slen=LY.slotH*(cat.L===3?0.92:0.78),swid=LY.sw*0.66;
+  if(cat.state==='exiting'){
+    const e=cat.exit;const p0=catBoardPose(cat);const d=DIRS[cat.dir];
+    if(cat.t<e.d1){const u=ease(cat.t/e.d1);return {x:p0.x+d[0]*e.dist*u,y:p0.y+d[1]*e.dist*u,ang:p0.ang,len:cat.L*cs-cs*0.12,wid:cs*0.82,arrow:true};}
+    const u=easeIO((cat.t-e.d1)/e.d2);
+    const fx=p0.x+d[0]*e.dist,fy=p0.y+d[1]*e.dist;
+    const mx=(fx+sx)/2+(fx<sx?-30:30),my=Math.min(fy,sy)-40;
+    const x=(1-u)*(1-u)*fx+2*(1-u)*u*mx+u*u*sx,y=(1-u)*(1-u)*fy+2*(1-u)*u*my+u*u*sy;
+    return {x,y,ang:lerpAng(p0.ang,-Math.PI/2,u),len:(cat.L*cs-cs*0.12)*(1-u)+slen*u,wid:cs*0.82*(1-u)+swid*u};
+  }
+  if(cat.state==='slot')return {x:sx,y:sy,ang:-Math.PI/2,len:slen,wid:swid,happy:cat.count>=cat.cap};
+  if(cat.state==='leaving'){const u=ease(cat.t/0.55);return {x:sx,y:sy-u*(LY.slotY+80),ang:-Math.PI/2,len:slen,wid:swid,happy:true,alpha:1-u*0.6};}
+  return null;
+}
+
+function render(){
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.clearRect(0,0,W,H);
+  const shake=G.shake>0?Math.sin(G.shake*60)*6*G.shake:0;
+  // --- 列エリア
+  ctx.fillStyle='#fff4e6';rr(8,4,W-16,LY.qH-8,18);ctx.fill();
+  ctx.fillStyle='#f3d9bf';
+  for(let k=0;k<LY.qRows;k++){rr(14,LY.rowY(k)-10,W-28,20,10);ctx.fill();}
+  const visible=LY.perRow*LY.qRows;
+  for(let j=G.qi;j<Math.min(G.queue.length,G.qi+visible+1);j++){
+    const t=j-G.qDisp;if(t<-0.5||t>visible-0.5)continue;
+    const p=queuePos(Math.max(0,t));const row=Math.floor(Math.max(0,t)/LY.perRow);
+    drawFish(p.x,p.y,LY.fishSp*0.95,G.queue[j],row%2===0?Math.PI:0);
+  }
+  const left=G.queue.length-G.qi;
+  ctx.font='bold 12px sans-serif';const lt='のこり '+left+' 匹',lw=ctx.measureText(lt).width+16;
+  ctx.fillStyle='rgba(160,113,79,.92)';rr(W-14-lw,LY.qH-12,lw,20,10);ctx.fill();
+  ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(lt,W-14-lw/2,LY.qH-2);
+  // --- スロット
+  for(let i=0;i<8;i++){
+    const x=LY.slotX(i)+(G.slotShake>0?Math.sin(G.slotShake*70)*4*G.slotShake:0),y=LY.slotY,w=LY.sw*0.86,h=LY.slotH;
+    const locked=i!==VIP&&i>=G.open;
+    ctx.fillStyle=i===VIP?(G.vipMode?'#ffe066':'#fff3bf'):locked?'#e9d5c0':'#fff';
+    rr(x-w/2,y-h/2,w,h,12);ctx.fill();
+    ctx.setLineDash(locked?[5,4]:[]);ctx.strokeStyle=i===VIP?'#fab005':'#e8a87c';ctx.lineWidth=2;ctx.stroke();ctx.setLineDash([]);
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    if(i===VIP&&G.slots[i]<0){ctx.fillStyle='#e67700';ctx.font='bold 11px sans-serif';ctx.fillText('VIP',x,y);}
+    if(locked){ctx.fillStyle='#c08a5b';ctx.font='bold 22px sans-serif';ctx.fillText('+',x,y-2);}
+  }
+  // --- 盤面
+  ctx.save();ctx.translate(shake,0);
+  const {bx,by,cs}=LY;
+  ctx.fillStyle='#f8e3cc';rr(bx-6,by-6,cs*COLS+12,cs*ROWS+12,18);ctx.fill();
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    if(!G.inMask(c,r))continue;
+    ctx.fillStyle=(r+c)%2?'#fbeedd':'#f6e0c6';rr(bx+c*cs+1,by+r*cs+1,cs-2,cs-2,6);ctx.fill();
+  }
+  // 盤上のねこ
+  G.cats.forEach(cat=>{if(cat.state==='board'){const p=catPose(cat);drawCat(p.x,p.y,p.ang,p.len,p.wid,cat.color,{arrow:true,alpha:G.vipMode?0.95:1});}});
+  ctx.restore();
+  // スロット内・移動中のねこ
+  G.cats.forEach(cat=>{
+    if(cat.state==='slot'||cat.state==='leaving'||cat.state==='exiting'){
+      const p=catPose(cat);drawCat(p.x,p.y,p.ang,p.len,p.wid,cat.color,{arrow:p.arrow,happy:p.happy,alpha:p.alpha});
+      if(cat.state==='slot'){
+        const bx2=p.x,by2=LY.slotY+LY.slotH/2+2;
+        ctx.fillStyle=COLORS[cat.color].dark;rr(bx2-17,by2-8,34,16,8);ctx.fill();
+        ctx.fillStyle='#fff';ctx.font='bold 11px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+        ctx.fillText(cat.count+'/'+cat.cap,bx2,by2+0.5);
+      }
+    }
+  });
+  // 飛んでるお魚
+  for(const f of G.fishes){const u=easeIO(f.t/f.dur);const x=f.x0+(f.x1-f.x0)*u,y=f.y0+(f.y1-f.y0)*u-Math.sin(u*Math.PI)*30;drawFish(x,y,LY.fishSp*0.95*(1-u*0.4),f.color,-Math.PI/2);}
+  if(G.vipMode){ctx.fillStyle='rgba(250,176,5,.9)';ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.textBaseline='top';ctx.fillText('だっこするねこをタップ！',W/2,LY.by-24);}
+}
+
+/* ---------- 更新 ---------- */
+function anyBusy(){return G.fishes.length>0||G.cats.some(c=>c.state==='exiting'||c.state==='leaving'||(c.state==='slot'&&c.count>=c.cap));}
+function update(dt){
+  if(!G)return;
+  G.qDisp+=(G.qi-G.qDisp)*Math.min(1,dt*12);
+  if(G.shake>0)G.shake=Math.max(0,G.shake-dt*2.5);
+  if(G.slotShake>0)G.slotShake=Math.max(0,G.slotShake-dt*2.5);
+  for(const cat of G.cats){
+    if(cat.bump){cat.bump.t+=dt;if(cat.bump.t>=cat.bump.dur)cat.bump=null;}
+    if(cat.wiggle){cat.wiggle-=dt;if(cat.wiggle<=0)cat.wiggle=0;}
+    if(cat.state==='exiting'){cat.t+=dt;if(cat.t>=cat.exit.d1+cat.exit.d2){cat.state='slot';cat.t=0;}}
+    else if(cat.state==='leaving'){cat.t+=dt;if(cat.t>=0.55){cat.state='gone';G.slots[cat.slot]=-1;}}
+    else if(cat.state==='slot'&&cat.count>=cat.cap&&cat.incoming===0){cat.t+=dt;if(cat.t>0.25){cat.state='leaving';cat.t=0;S.stats.cats++;questEvent('cats');SFX.full();}}
+  }
+  for(let i=G.fishes.length-1;i>=0;i--){const f=G.fishes[i];f.t+=dt;if(f.t>=f.dur){G.fishes.splice(i,1);const c=G.cats[f.cat];c.incoming--;c.count++;c.t=0;SFX.eat();}}
+  // お魚を配る
+  G.eatTimer-=dt;
+  if(G.eatTimer<=0&&G.qi<G.queue.length&&!G.over){
+    const col=G.queue[G.qi];
+    let best=-1;
+    for(let s=0;s<8;s++){const ci=G.slots[s];if(ci<0)continue;const c=G.cats[ci];
+      if(c.state==='slot'&&c.color===col&&c.count+c.incoming<c.cap){best=ci;break;}}
+    if(best>=0){
+      const c=G.cats[best],p=queuePos(0);
+      c.incoming++;G.qi++;S.stats.fish++;
+      G.fishes.push({color:col,cat:best,t:0,dur:0.28,x0:p.x,y0:p.y,x1:LY.slotX(c.slot),y1:LY.slotY});
+      G.eatTimer=0.075;
+      fishQuestBuf++;
+    }
+  }
+  if(fishQuestBuf>=10){questEvent('fish',fishQuestBuf);fishQuestBuf=0;}
+  checkEnd();
+}
+let fishQuestBuf=0;
+function checkEnd(){
+  if(G.over||anyBusy())return;
+  if(G.qi>=G.queue.length&&G.cats.every(c=>c.state==='gone')){G.over=true;setTimeout(onWin,300);return;}
+  if(G.qi>=G.queue.length)return;
+  const col=G.queue[G.qi];
+  for(let s=0;s<8;s++){const ci=G.slots[s];if(ci>=0){const c=G.cats[ci];if(c.color===col&&c.count+c.incoming<c.cap)return;if(c.state!=='slot')return;}}
+  for(let s=0;s<G.open;s++)if(G.slots[s]<0)return;
+  G.over=true;setTimeout(onFail,400);
+}
+
+/* ---------- 操作 ---------- */
+function freeSlot(){for(let s=0;s<G.open;s++)if(G.slots[s]<0)return s;return -1;}
+function tapCat(i){
+  const cat=G.cats[i];
+  if(G.vipMode){
+    let s=G.slots[VIP]<0?VIP:freeSlot();
+    if(s<0){toast('空いている座布団がないよ');return;}
+    useItem('vip');G.vipMode=false;refreshHud();
+    sendToSlot(i,s,true);SFX.meow();return;
+  }
+  const sc=scanPath(cat,G.occ,i);
+  if(!sc.clear){
+    cat.bump={t:0,dur:0.3,dist:sc.steps*LY.cs+LY.cs*0.18};
+    const b=G.cats[sc.blocker];if(b)b.wiggle=0.35;
+    SFX.bump();return;
+  }
+  const s=freeSlot();
+  if(s<0){G.slotShake=1;toast('座布団がいっぱい！');SFX.bump();return;}
+  sendToSlot(i,s,false);SFX.meow();
+}
+function sendToSlot(i,s,lift){
+  const cat=G.cats[i];
+  for(const [x,y] of catCells(cat))G.occ[y*COLS+x]=-1;
+  G.slots[s]=i;cat.slot=s;cat.state='exiting';cat.t=0;cat.bump=null;
+  let dist=0;
+  if(!lift){const sc=scanPath(cat,G.occ,i);dist=(sc.steps+cat.L*0.5+0.6)*LY.cs;}
+  cat.exit={dist,d1:lift?0.001:Math.max(0.12,dist/(LY.cs*28)),d2:0.38};
+}
+cv.addEventListener('pointerdown',e=>{
+  ac();
+  if(!G||G.over)return;
+  const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+  // スロット
+  if(y>LY.sY&&y<LY.sY+LY.sH){
+    for(let i=0;i<MAX_SLOTS;i++){if(i>=G.open&&Math.abs(x-LY.slotX(i))<LY.sw/2){tryUseItem('slot');return;}}
+    if(Math.abs(x-LY.slotX(VIP))<LY.sw/2&&G.slots[VIP]<0){tryUseItem('vip');return;}
+    return;
+  }
+  const c=Math.floor((x-LY.bx)/LY.cs),rr2=Math.floor((y-LY.by)/LY.cs);
+  if(c<0||rr2<0||c>=COLS||rr2>=ROWS)return;
+  let idx=G.occ[rr2*COLS+c];
+  if(idx<0){ // 少しずれたタップを拾う
+    const fx=(x-LY.bx)/LY.cs-c,fy=(y-LY.by)/LY.cs-rr2;
+    const nb=[[fx<.5?-1:1,0],[0,fy<.5?-1:1]];
+    for(const [dx,dy] of nb){const cc=c+dx,r3=rr2+dy;if(cc>=0&&r3>=0&&cc<COLS&&r3<ROWS&&G.occ[r3*COLS+cc]>=0){idx=G.occ[r3*COLS+cc];break;}}
+  }
+  if(idx>=0)tapCat(idx);
+});
+
+/* ---------- アイテム ---------- */
+function useItem(k){S.items[k]--;G.itemsUsed=true;questEvent('item');save();refreshHud();SFX.item();}
+function tryUseItem(k){
+  if(!G||G.over)return;
+  if(k==='vip'&&G.vipMode){G.vipMode=false;refreshHud();return;}
+  if((S.items[k]||0)<=0){toast('アイテムがないよ（クエスト・ログボ・ショップで入手）');return;}
+  if(k==='slot'){if(G.open>=MAX_SLOTS){toast('これ以上増やせないよ');return;}G.open++;useItem('slot');toast('座布団を1つ追加！');}
+  else if(k==='vip'){
+    if(G.slots[VIP]>=0&&freeSlot()<0){toast('空いている座布団がないよ');return;}
+    if(!G.cats.some(c=>c.state==='board')){toast('盤面にねこがいないよ');return;}
+    G.vipMode=true;refreshHud();
+  }
+  else if(k==='shuffle'){
+    const board=G.cats.filter(c=>c.state==='board');if(board.length<2){toast('盤面のねこが少ないよ');return;}
+    for(const L of [2,3]){const g=board.filter(c=>c.L===L),cols=g.map(c=>c.color).sort(()=>Math.random()-0.5);g.forEach((c,j)=>{c.color=cols[j];c.wiggle=0.4;});}
+    useItem('shuffle');toast('毛色チェンジ！');
+  }
+}
+document.querySelectorAll('.item[data-item]').forEach(b=>b.addEventListener('click',()=>{ac();tryUseItem(b.dataset.item);}));
+document.getElementById('btnRetry').addEventListener('click',()=>{ac();if(!G)return;
+  modal(`<h2>やり直す？</h2><p>このステージを最初からやり直します。</p><div class="row"><button class="btn sub" onclick="closeModal()">やめる</button><button class="btn" onclick="closeModal();startLevel(S.lv)">やり直す</button></div>`);});
+
+/* ---------- 勝敗 ---------- */
+function onWin(){
+  SFX.win();
+  const coins=20+G.lv*2;S.coins+=coins;
+  S.stats.clears++;questEvent('clear');questEvent('streak');if(!G.itemsUsed)questEvent('noitem');
+  const cleared=G.lv;S.lv=G.lv+1;
+  let extra=null;if(cleared%5===0){extra={slot:1,vip:1,shuffle:1};grant(extra);}
+  save();refreshHud();
+  modal(`<div class="big">😻</div><h2>Lv ${cleared} クリア！</h2><p><span class="reward">🪙 ${coins}</span>${extra?'<br>5ステージごとボーナス<br><span class="reward">'+rewardText(extra)+'</span>':''}</p>
+  <button class="btn green" onclick="closeModal();startLevel(S.lv)">つぎへ ▶</button>`);
+}
+function onFail(){
+  SFX.fail();questEvent('fail');
+  const canSlot=G.open<MAX_SLOTS;
+  modal(`<div class="big">🙀</div><h2>座布団がいっぱい…</h2><p>お魚を食べられるねこがいないよ。</p>
+   ${canSlot?`<button class="btn green" ${S.items.slot>0?'':'disabled'} onclick="continueWith('item')">🛋️ 座布団を追加して続ける（所持 ${S.items.slot}）</button>
+   <button class="btn" ${S.coins>=60?'':'disabled'} onclick="continueWith('coin')">🪙60 で座布団を追加して続ける</button>`:''}
+   <button class="btn sub" onclick="closeModal();startLevel(S.lv)">🔄 やり直す</button>`);
+}
+function continueWith(how){
+  if(how==='item'){if(S.items.slot<=0)return;S.items.slot--;questEvent('item');}
+  else{if(S.coins<60)return;S.coins-=60;}
+  G.itemsUsed=true;G.open++;G.over=false;save();refreshHud();closeModal();
+}
+
+/* ---------- UI ---------- */
+const $=id=>document.getElementById(id);
+function refreshHud(){
+  $('lvNum').textContent=G?G.lv:S.lv;$('coinNum').textContent=S.coins;
+  document.querySelectorAll('.item[data-item]').forEach(b=>{const n=S.items[b.dataset.item]||0;b.querySelector('.cnt').textContent=n;b.classList.toggle('empty',n<=0);b.classList.toggle('active',b.dataset.item==='vip'&&G&&G.vipMode);});
+  $('questDot').classList.toggle('on',questClaimable());
+}
+let toastT=0;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),1500);}
+function modal(html){$('modalBox').innerHTML=html;$('modal').classList.remove('hidden');}
+function closeModal(){$('modal').classList.add('hidden');}
+
+function showLogin(fresh){
+  const day=S.login.day; // 1..7 今日受け取った日
+  const tiles=LOGIN_REWARDS.map((r,i)=>`<div class="${i+1<day?'got':''} ${i+1===day?'today':''}">${i+1}日目<b>${i===6?'🎉':r.coins&&Object.keys(r).length===1?'🪙':r.slot?'🛋️':r.vip?'🫳':'🎨'}</b>${rewardText(r)}</div>`).join('');
+  modal(`<h2>🎁 ログインボーナス</h2>${fresh?`<p>${day}日目のボーナスをゲット！<br><span class="reward">${rewardText(LOGIN_REWARDS[day-1])}</span></p>`:'<p>毎日ログインでアイテムがもらえるよ</p>'}<div class="cal">${tiles}</div><button class="btn" onclick="closeModal();afterLogin()">OK</button>`);
+}
+let afterLoginCb=null;function afterLogin(){if(afterLoginCb){const f=afterLoginCb;afterLoginCb=null;f();}}
+function checkLogin(){
+  const t=today();if(S.login.last===t)return false;
+  S.login.day=S.login.day%7+1;S.login.last=t;grant(LOGIN_REWARDS[S.login.day-1]);save();return true;
+}
+function showQuests(){
+  ensureQuests();
+  const rows=S.quests.list.map((q,i)=>{const d=questDef(q.id),done=q.prog>=d.goal;
+    return `<div class="q"><div style="flex:1"><div class="t">${d.text(d.goal)}</div><div class="bar"><i style="width:${q.prog/d.goal*100}%"></i></div><div class="r">${q.prog}/${d.goal}　報酬 ${rewardText(d.reward)}</div></div>
+    <button ${done&&!q.claimed?'':'disabled'} onclick="claimQuest(${i})">${q.claimed?'受取済':'受取'}</button></div>`;}).join('');
+  const all=S.quests.list.every(q=>q.claimed);
+  modal(`<h2>📜 デイリークエスト</h2><p style="font-size:13px">毎日0時に入れ替わるよ</p>${rows}
+   <div class="q"><div style="flex:1"><div class="t">ぜんぶ達成ボーナス</div><div class="r">報酬 ${rewardText(QUEST_BONUS)}</div></div><button ${all&&!S.quests.bonus?'':'disabled'} onclick="claimBonus()">${S.quests.bonus?'受取済':'受取'}</button></div>
+   <button class="btn sub" onclick="closeModal()">とじる</button>`);
+}
+function claimQuest(i){const q=S.quests.list[i],d=questDef(q.id);if(q.claimed||q.prog<d.goal)return;q.claimed=true;grant(d.reward);SFX.item();toast(rewardText(d.reward)+' ゲット！');showQuests();}
+function claimBonus(){if(S.quests.bonus||!S.quests.list.every(q=>q.claimed))return;S.quests.bonus=true;grant(QUEST_BONUS);SFX.win();showQuests();}
+const SHOP=[{k:'slot',ic:'🛋️',n:'座布団+1',d:'ステージ中、座布団を1枠ふやす',p:100},{k:'vip',ic:'🫳',n:'だっこ',d:'どのねこでも1匹VIP座布団へ',p:150},{k:'shuffle',ic:'🎨',n:'毛色チェンジ',d:'盤面のねこの色をシャッフル',p:80}];
+function showShop(){
+  modal(`<h2>🛒 ショップ</h2><p>所持 🪙 ${S.coins}<br><small>コインはステージクリアでたまるよ</small></p>`+SHOP.map((s,i)=>`<div class="shop"><span class="ic">${s.ic}</span><div class="t">${s.n}（所持${S.items[s.k]}）<small>${s.d}</small></div><button ${S.coins>=s.p?'':'disabled'} onclick="buy(${i})">🪙${s.p}</button></div>`).join('')+`<button class="btn sub" onclick="closeModal()">とじる</button>`);
+}
+function buy(i){const s=SHOP[i];if(S.coins<s.p)return;S.coins-=s.p;S.items[s.k]++;save();refreshHud();SFX.item();showShop();}
+function showMenu(){
+  modal(`<h2>⚙️ 設定</h2>
+   <button class="btn sub" onclick="S.sound=!S.sound;save();showMenu()">🔊 サウンド：${S.sound?'ON':'OFF'}</button>
+   <button class="btn sub" onclick="showHelp()">❓ あそびかた</button>
+   <p style="font-size:13px">クリア ${S.stats.clears}回 / お魚 ${S.stats.fish}匹 / ねこ ${S.stats.cats}匹</p>
+   <button class="btn sub" style="color:#e03131" onclick="confirmReset()">データをリセット</button>
+   <button class="btn" onclick="closeModal()">とじる</button>`);
+}
+function confirmReset(){modal(`<h2>本当にリセット？</h2><p>レベル・アイテム・コインがすべて消えます。</p><div class="row"><button class="btn sub" onclick="showMenu()">やめる</button><button class="btn" style="background:#e03131;box-shadow:0 3px 0 #a61e1e" onclick="localStorage.removeItem(SAVE_KEY);location.reload()">リセット</button></div>`);}
+function showHelp(cb){
+  modal(`<h2>あそびかた</h2><div class="big">🐱🐟</div>
+   <p style="text-align:left;font-size:14px">① ねこをタップすると、頭の向きにまっすぐ歩いて出ていくよ。前がふさがっていると出られない。<br>
+   ② 出たねこは上の<b>座布団</b>に座るよ。<br>
+   ③ 列のお魚は、<b>同じ色のねこ</b>が食べるよ。おなかいっぱい（4匹 or 6匹）になると帰っていく。<br>
+   ④ 座布団が全部うまって、先頭のお魚を食べられるねこがいないと失敗！</p>
+   <p style="text-align:left;font-size:13px">🛋️座布団+1：枠をふやす　🫳だっこ：ふさがれたねこも1匹つれ出せる　🎨毛色チェンジ：盤面の色をシャッフル<br>アイテムはログインボーナス・デイリークエスト・ショップで手に入るよ。</p>
+   <button class="btn" onclick="closeModal();${cb?'afterLogin()':''}">はじめる</button>`);
+}
+$('btnLogin').onclick=()=>{ac();showLogin(false);};
+$('btnQuest').onclick=()=>{ac();showQuests();};
+$('btnShop').onclick=()=>{ac();showShop();};
+$('btnMenu').onclick=()=>{ac();showMenu();};
+
+/* ---------- ループ ---------- */
+let last=performance.now();
+function loop(now){const dt=Math.min(0.05,(now-last)/1000);last=now;update(dt);if(G)render();requestAnimationFrame(loop);}
+
+/* ---------- 起動 ---------- */
+resize();ensureQuests();startLevel(S.lv);requestAnimationFrame(loop);
+const fresh=checkLogin();
+if(!S.tutorial){S.tutorial=true;save();if(fresh)afterLoginCb=()=>showLogin(true);showHelp(true);}
+else if(fresh)showLogin(true);
+setInterval(()=>{if(checkLogin()&&$('modal').classList.contains('hidden'))showLogin(true);ensureQuests();refreshHud();},60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&checkLogin())showLogin(true);});
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+window.__dbg={get G(){return G},S,tapCat,genLevel,exitOrder,scanPath,startLevel};
+</script>
+</body>
+</html>
