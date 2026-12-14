@@ -6,12 +6,12 @@ import { LOT as PLAZA, RING, VIP, SIZES, LOOP, loopPoint, GRID } from './logic.j
 const { RoundedBoxGeometry, RoomEnvironment, mergeGeometries } = THREE;
 
 export const COLORS = [
-  { body: '#ff7eb6', dark: '#c2255c', name: 'ピンク' },
-  { body: '#4a88ff', dark: '#1c4fc4', name: 'ブルー' },
-  { body: '#ffd43b', dark: '#d99e00', name: 'イエロー' },
-  { body: '#56cc6a', dark: '#2b8a3e', name: 'グリーン' },
-  { body: '#ff9b3d', dark: '#d9480f', name: 'オレンジ' },
-  { body: '#a678ff', dark: '#6741d9', name: 'パープル' },
+  { body: '#ffa6cb', dark: '#e0578f', name: 'ピンク' },
+  { body: '#8db9ff', dark: '#3f78e0', name: 'ブルー' },
+  { body: '#ffe07a', dark: '#e0a91f', name: 'イエロー' },
+  { body: '#8fe3a0', dark: '#38a556', name: 'グリーン' },
+  { body: '#ffbb73', dark: '#e57a26', name: 'オレンジ' },
+  { body: '#c7a8ff', dark: '#8559e6', name: 'パープル' },
 ];
 
 // ---------- 配置定数 ----------
@@ -23,7 +23,12 @@ const headingRot = ang => -ang; // (cos,sin)=(x,z) 方向 → three の rotation
 // ---------- 基本 ----------
 let renderer, scene, camera, cv;
 const M = {};
-const mat = (color, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.38, metalness: 0 }, o));
+// アニメ調（トゥーン陰影＋輪郭線）
+const GRAD = (() => { const d = new Uint8Array([110, 110, 110, 255, 190, 190, 190, 255, 255, 255, 255, 255]); const t = new THREE.DataTexture(d, 3, 1); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
+const mat = (color, o = {}) => { const { roughness, metalness, ...rest } = o; return new THREE.MeshToonMaterial(Object.assign({ color, gradientMap: GRAD }, rest)); };
+const OUTLINE = new THREE.MeshBasicMaterial({ color: 0x5a3d30, side: THREE.BackSide });
+function outlineGeo(g, t) { const o = g.clone(); const p = o.attributes.position, n = o.attributes.normal; for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + n.getX(i) * t, p.getY(i) + n.getY(i) * t, p.getZ(i) + n.getZ(i) * t); return o; }
+const noColor = g => { const c = g.clone(); c.deleteAttribute('color'); return c; };
 const SPH = new THREE.SphereGeometry(1, 24, 16);
 function part(geo, { p = [0, 0, 0], s = [1, 1, 1], r = [0, 0, 0] } = {}, color) {
   let g = geo.clone();
@@ -66,46 +71,56 @@ function buildVehicleGeo(size) {
   // ヘッドライト・グリル
   for (const z of [-1, 1]) neu.push(part(SPH, { p: [hl - 0.01, 0.42, z * (hw - 0.16)], s: [0.05, 0.07, 0.09] }, 0xfff3b0));
   dark.push(part(new RoundedBoxGeometry(0.04, 0.1, wid * 0.4, 1, 0.02), { p: [hl + 0.0, 0.34, 0] }));
-  // 屋根から顔を出す運転手ねこ（上から見て猫とわかるように）
-  const hx = hl - 0.36, hy = 1.02, R = 0.29;
-  body.push(part(SPH, { p: [hx, hy, 0], s: [R * 0.95, R * 0.88, R * 1.05] }));
-  const cone = new THREE.ConeGeometry(0.12, 0.24, 20);
+  // 屋根から顔を出す運転手ねこ（大きな頭・うるうる目・白い口元）
+  const hx = hl - 0.42, hy = 1.08, R = 0.36;
+  body.push(part(SPH, { p: [hx, hy, 0], s: [R * 0.95, R * 0.86, R * 1.08] }));
+  neu.push(part(SPH, { p: [hx + 0.13, hy - 0.11, 0], s: [R * 0.72, R * 0.5, R * 0.86] }, WHITE));   // 白い口まわり
+  const cone = new THREE.ConeGeometry(0.15, 0.3, 20);
   for (const z of [-1, 1]) {
-    body.push(part(cone, { p: [hx - 0.04, hy + 0.24, z * 0.17], r: [z * 0.45, 0, -0.2] }));
-    neu.push(part(cone, { p: [hx + 0.0, hy + 0.22, z * 0.16], r: [z * 0.45, 0, -0.2], s: [0.6, 0.72, 0.4] }, PINK));
-    neu.push(part(SPH, { p: [hx + 0.2, hy + 0.06, z * 0.11], s: [0.045, 0.07, 0.055] }, BLACK));
-    neu.push(part(SPH, { p: [hx + 0.235, hy + 0.1, z * 0.1], s: [0.015, 0.02, 0.016] }, WHITE));
-    neu.push(part(SPH, { p: [hx + 0.23, hy - 0.08, z * 0.06], s: [0.07, 0.06, 0.075] }, WHITE));
-    neu.push(part(SPH, { p: [hx + 0.16, hy - 0.05, z * 0.21], s: [0.04, 0.025, 0.05] }, PINK));
-    for (const a of [-0.25, 0.15]) neu.push(part(wh, { p: [hx + 0.25, hy - 0.08 + a * 0.12, z * 0.2], r: [Math.PI / 2 + z * a, 0, 0] }, BLACK));
+    body.push(part(cone, { p: [hx - 0.06, hy + 0.28, z * 0.21], r: [z * 0.42, 0, -0.18] }));
+    neu.push(part(cone, { p: [hx - 0.01, hy + 0.26, z * 0.2], r: [z * 0.42, 0, -0.18], s: [0.6, 0.72, 0.4] }, PINK));
+    neu.push(part(SPH, { p: [hx + 0.28, hy + 0.05, z * 0.145], s: [0.05, 0.115, 0.088] }, BLACK));       // 大きな目
+    neu.push(part(SPH, { p: [hx + 0.315, hy + 0.1, z * 0.125], s: [0.02, 0.034, 0.028] }, WHITE));       // ハイライト
+    neu.push(part(SPH, { p: [hx + 0.32, hy - 0.005, z * 0.165], s: [0.01, 0.015, 0.013] }, WHITE));
+    neu.push(part(SPH, { p: [hx + 0.24, hy - 0.08, z * 0.26], s: [0.03, 0.035, 0.065] }, PINK));         // ほっぺ
+    for (const a of [-0.25, 0.15]) neu.push(part(wh, { p: [hx + 0.3, hy - 0.11 + a * 0.12, z * 0.24], r: [Math.PI / 2 + z * a, 0, 0] }, BLACK));
   }
-  neu.push(part(SPH, { p: [hx + 0.29, hy - 0.03, 0], s: [0.03, 0.025, 0.04] }, PINK));
-  for (const z of [-0.07, 0, 0.07]) dark.push(part(SPH, { p: [hx + 0.02, hy + 0.255, z], s: [0.09, 0.02, 0.022] }));
-  for (const z of [-1, 1]) neu.push(part(SPH, { p: [hx + 0.28, 0.93, z * 0.13], s: [0.08, 0.045, 0.065] }, WHITE));
+  neu.push(part(SPH, { p: [hx + 0.36, hy - 0.06, 0], s: [0.028, 0.022, 0.036] }, PINK));                 // 鼻
+  for (const z of [-0.08, 0, 0.08]) dark.push(part(SPH, { p: [hx + 0.0, hy + 0.3, z], s: [0.11, 0.022, 0.026] })); // おでこのしま
+  for (const z of [-1, 1]) neu.push(part(SPH, { p: [hx + 0.3, 0.95, z * 0.15], s: [0.09, 0.05, 0.075] }, WHITE));   // 前足
   // しっぽ
   const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(-hl + 0.05, 0.55, 0), new THREE.Vector3(-hl - 0.18, 0.62, 0), new THREE.Vector3(-hl - 0.2, 0.95, 0.05), new THREE.Vector3(-hl - 0.05, 1.12, 0.12)]);
   dark.push(part(new THREE.TubeGeometry(curve, 16, 0.065, 10, false)));
   // 屋根の矢印
   const a = Math.min(0.3, len * 0.17);
   const arrow = part(new THREE.ExtrudeGeometry(arrowShape(a), { depth: 0.025, bevelEnabled: false }), { p: [-0.3 - (len - 1.25) * 0.3, 0.945, 0], r: [-Math.PI / 2, 0, 0] });
-  return { body: merge(body), dark: merge(dark), neu: merge(neu), arrow, len, wid };
+  const out = outlineGeo(merge([...body, ...dark, ...neu.map(noColor)]), 0.024);
+  return { body: merge(body), dark: merge(dark), neu: merge(neu), out, arrow, len, wid };
 }
 
 // ---------- 乗客（小さな猫） ----------
-function buildPassengerGeo() {
-  const body = [
-    part(SPH, { p: [0, 0.14, 0], s: [0.12, 0.14, 0.11] }),
-    part(SPH, { p: [0.03, 0.32, 0], s: [0.12, 0.11, 0.12] }),
-    part(new THREE.ConeGeometry(0.045, 0.09, 10), { p: [0.02, 0.43, 0.065], r: [0.35, 0, 0] }),
-    part(new THREE.ConeGeometry(0.045, 0.09, 10), { p: [0.02, 0.43, -0.065], r: [-0.35, 0, 0] }),
-    part(SPH, { p: [-0.12, 0.1, 0], s: [0.07, 0.04, 0.04] }),
-  ];
-  const face = [
-    part(SPH, { p: [0.135, 0.34, 0.045], s: [0.018, 0.025, 0.018] }),
-    part(SPH, { p: [0.135, 0.34, -0.045], s: [0.018, 0.025, 0.018] }),
-  ];
-  const white = [part(SPH, { p: [0.12, 0.29, 0], s: [0.04, 0.035, 0.06] }), part(SPH, { p: [0.07, 0.14, 0], s: [0.07, 0.1, 0.08] })];
-  return { body: merge(body), face: merge(face), white: merge(white) };
+function buildPassengerGeo() { // 二頭身のころんとした猫
+  const col = [], dark = [], neu = [];
+  const W = 0xffffff, B = 0x2a1d17, P = 0xff9fb5;
+  col.push(part(SPH, { p: [-0.03, 0.13, 0], s: [0.15, 0.13, 0.135] }));          // からだ
+  col.push(part(SPH, { p: [0.07, 0.31, 0], s: [0.15, 0.135, 0.165] }));          // 大きな頭
+  const cone = new THREE.ConeGeometry(0.058, 0.11, 12);
+  for (const z of [-1, 1]) {
+    col.push(part(cone, { p: [0.04, 0.43, z * 0.088], r: [z * 0.45, 0, -0.15] }));
+    neu.push(part(cone, { p: [0.055, 0.42, z * 0.083], r: [z * 0.45, 0, -0.15], s: [0.55, 0.65, 0.4] }, P));
+    neu.push(part(SPH, { p: [0.2, 0.32, z * 0.066], s: [0.018, 0.044, 0.034] }, B));        // 目
+    neu.push(part(SPH, { p: [0.214, 0.338, z * 0.058], s: [0.008, 0.013, 0.011] }, W));     // ハイライト
+    neu.push(part(SPH, { p: [0.17, 0.27, z * 0.035], s: [0.05, 0.035, 0.045] }, W));        // 口元
+    neu.push(part(SPH, { p: [0.18, 0.285, z * 0.105], s: [0.012, 0.02, 0.032] }, P));       // ほっぺ
+    neu.push(part(SPH, { p: [0.11, 0.025, z * 0.06], s: [0.05, 0.03, 0.042] }, W));         // 前足
+  }
+  neu.push(part(SPH, { p: [0.215, 0.29, 0], s: [0.012, 0.01, 0.016] }, P));                // 鼻
+  neu.push(part(SPH, { p: [0.08, 0.13, 0], s: [0.075, 0.095, 0.1] }, W));                  // おなか
+  col.push(part(new THREE.CapsuleGeometry(0.03, 0.14, 4, 8), { p: [-0.17, 0.2, 0.02], r: [0, 0, 0.5] })); // しっぽ
+  for (const z of [-0.05, 0, 0.05]) dark.push(part(SPH, { p: [0.05, 0.445, z], s: [0.06, 0.015, 0.016] }));
+  for (const x of [-0.1, -0.02]) dark.push(part(SPH, { p: [x, 0.25, 0], s: [0.025, 0.02, 0.12] }));
+  dark.push(part(SPH, { p: [-0.21, 0.27, 0.02], s: [0.035, 0.035, 0.035] }));
+  return { col: merge(col), dark: merge(dark), neu: merge(neu), out: outlineGeo(merge([...col, ...dark, ...neu.map(noColor)]), 0.012) };
 }
 
 // ---------- 乗客の列のコース ----------
@@ -142,17 +157,17 @@ export class View {
     scene = new THREE.Scene();
     scene.background = new THREE.Color(0x9fd68a);
     const pm = new THREE.PMREMGenerator(renderer);
-    scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.32;
+    
     camera = new THREE.PerspectiveCamera(30, 1, 0.5, 200);
-    scene.add(new THREE.HemisphereLight(0xfffaf0, 0x9fb38a, 0.6));
-    const sun = new THREE.DirectionalLight(0xfff4e6, 1.9);
+    scene.add(new THREE.HemisphereLight(0xfffaf0, 0xc9d8b8, 1.25));
+    const sun = new THREE.DirectionalLight(0xfff4e6, 1.6);
     sun.position.set(-6, 14, 5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02;
     Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 16, bottom: -16, near: 1, far: 45 });
     sun.target.position.set(0, 0, -4); scene.add(sun, sun.target);
 
     Object.assign(M, {
-      neu: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3 }),
+      neu: new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: GRAD }), out: OUTLINE,
       white: mat(0xffffff, { roughness: 0.6 }), black: mat(0x2a1d17, { roughness: 0.2 }),
       arrow: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x666666, roughness: 0.3 }), arrowOff: new THREE.MeshStandardMaterial({ color: 0x8b8f9c, roughness: 0.6 }), gold: mat(0xffc632, { roughness: 0.25, metalness: 0.3 }),
       plaza: mat(0xffffff, { roughness: 0.9 }), road: mat(0x8a93aa, { roughness: 0.85, side: THREE.DoubleSide }), line: mat(0xffffff, { roughness: 0.8 }),
@@ -259,12 +274,13 @@ export class View {
     // 乗客（インスタンス描画）
     const n = FEED_VISIBLE * 2 + LOOP.N * LOOP.lanes + 8;
     this.crowd = {
-      body: new THREE.InstancedMesh(this.PG.body, mat(0xffffff, { roughness: 0.45 }), n),
-      face: new THREE.InstancedMesh(this.PG.face, M.black, n),
-      white: new THREE.InstancedMesh(this.PG.white, M.white, n), n,
+      col: new THREE.InstancedMesh(this.PG.col, mat(0xffffff), n),
+      dark: new THREE.InstancedMesh(this.PG.dark, mat(0xffffff), n),
+      neu: new THREE.InstancedMesh(this.PG.neu, M.neu, n),
+      out: new THREE.InstancedMesh(this.PG.out, M.out, n), n,
     };
-    for (const k of ['body', 'face', 'white']) { this.crowd[k].castShadow = k === 'body'; this.crowd[k].instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(this.crowd[k]); }
-    this.crowd.body.setColorAt(0, new THREE.Color(1, 1, 1));
+    for (const k of ['col', 'dark', 'neu', 'out']) { this.crowd[k].castShadow = k === 'col'; this.crowd[k].instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(this.crowd[k]); }
+    this.crowd.col.setColorAt(0, new THREE.Color(1, 1, 1)); this.crowd.dark.setColorAt(0, new THREE.Color(1, 1, 1));
   }
 
   // ---------- カメラ ----------
@@ -296,7 +312,7 @@ export class View {
       const g = this.GEO[v.size], obj = new THREE.Group(), inner = new THREE.Group(); obj.add(inner);
       const add = (geo, m, cast = true) => { const me = new THREE.Mesh(geo, m); me.castShadow = cast; me.receiveShadow = true; inner.add(me); return me; };
       const parts = { body: add(g.body, this.CM[v.color].body), dark: add(g.dark, this.CM[v.color].dark) };
-      add(g.neu, M.neu); parts.arrow = add(g.arrow, M.arrow, false);
+      add(g.neu, M.neu); add(g.out, M.out, false); parts.arrow = add(g.arrow, M.arrow, false);
       if (v.special) { const cr = new THREE.Group(); const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.1, 16, 1, true), M.gold); cr.add(ring); for (let k = 0; k < 5; k++) { const c = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.13, 8), M.gold); const a = k / 5 * Math.PI * 2; c.position.set(Math.cos(a) * 0.17, 0.1, Math.sin(a) * 0.17); cr.add(c); } cr.position.set(g.len / 2 - 0.36, 1.42, 0); cr.traverse(m => m.castShadow = true); inner.add(cr); }
       scene.add(obj);
       this.vehicles.set(v.id, { obj, inner, parts, anim: null, drop: 0.25 + hash(i) * 0.5, wig: 0, hop: 0, phase: hash(i + 9) * 6, path: null });
@@ -354,7 +370,7 @@ export class View {
     const smooth = new THREE.CatmullRomCurve3(this.roundCorners(v3), false, 'centripetal', 0.2);
     const L = smooth.getLength();
     const leftAt = (Math.hypot(P1[0] - v.x, P1[1] - v.z) - 0.3) / L;
-    r.anim = { type: 'drive', curve: smooth, L, s: 0, speed: 0, leftAt, leftDone: false, cb };
+    r.anim = { type: 'drive', curve: smooth, L, s: 0, speed: 0, leftAt, leftDone: false, cb, t0: this.time + id * 1e-6 };
     r.wig = 0;
   }
   roundCorners(v3) { // 曲がり角の前後に点を足してなめらかに
@@ -376,8 +392,8 @@ export class View {
     const p = { x: lp.x - lp.tz * off, z: lp.z + lp.tx * off };
     const v = this.game.vehicles[id];
     let obj = this.walkPool.pop();
-    if (!obj) { obj = new THREE.Group(); const mb = new THREE.Mesh(this.PG.body, this.CM[0].body); mb.castShadow = true; obj.add(mb, new THREE.Mesh(this.PG.face, M.black), new THREE.Mesh(this.PG.white, M.white)); obj.userData.mb = mb; scene.add(obj); }
-    obj.userData.mb.material = this.CM[v.color].body; obj.visible = true;
+    if (!obj) { obj = new THREE.Group(); const mb = new THREE.Mesh(this.PG.col, this.CM[0].body), md = new THREE.Mesh(this.PG.dark, this.CM[0].dark); mb.castShadow = true; obj.add(mb, md, new THREE.Mesh(this.PG.neu, M.neu), new THREE.Mesh(this.PG.out, M.out)); obj.userData.mb = mb; obj.userData.md = md; scene.add(obj); }
+    obj.userData.mb.material = this.CM[v.color].body; obj.userData.md.material = this.CM[v.color].dark; obj.visible = true;
     const sx = slotX(v.slot), door = SLOT_Z - SLOT_LEN / 2 + 0.15;
     const pts = [[p.x, p.z], [p.x, LOOP.cz + LOOP.r + 0.45], [sx, SLOT_Z - SLOT_LEN / 2 - 0.35], [sx, door]];
     let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
@@ -405,7 +421,11 @@ export class View {
       if (!a) continue;
       if (a.type === 'bump') { a.t += dt; if (a.t >= a.dur) r.anim = null; }
       else if (a.type === 'drive') {
-        a.speed = Math.min(11, a.speed + dt * 40);
+        // 前を走る車に近づきすぎたら待つ（先に出た車が優先。重なり防止）
+        const me = a.curve.getPointAt(Math.min(a.s, 0.9999)), hd = a.curve.getTangentAt(Math.min(a.s, 0.995));
+        let hold = false;
+        for (const [oid, o] of this.vehicles) { const b = o.anim; if (oid === id || !b || b.type !== 'drive' || b.t0 > a.t0) continue; const op = b.curve.getPointAt(Math.min(b.s, 0.9999)); const dx = op.x - me.x, dz = op.z - me.z, d = Math.hypot(dx, dz); if (d < 1.55 && (dx * hd.x + dz * hd.z) / (d || 1) > 0.2) { hold = true; break; } }
+        a.speed = hold ? 0 : Math.min(11, a.speed + dt * 40);
         const remain = (1 - a.s) * a.L; const sp = remain < 1.2 ? Math.max(2.5, a.speed * remain / 1.2) : a.speed;
         a.s = Math.min(1, a.s + sp * dt / a.L);
         if (!a.leftDone && a.s >= a.leftAt) { a.leftDone = true; ev.left(id); }
@@ -464,7 +484,7 @@ export class View {
       if (n >= C.n) return;
       const bob = Math.abs(Math.sin(T * 7 + j * 0.9)) * 0.03;
       m4.compose(new THREE.Vector3(x + (hash(j) - 0.5) * 0.05, 0.07 + bob, z + (hash(j + 3) - 0.5) * 0.05), q.setFromEuler(e.set(0, Math.atan2(-fz, fx) + (hash(j + 7) - 0.5) * 0.4, 0)), s3);
-      C.body.setMatrixAt(n, m4); C.face.setMatrixAt(n, m4); C.white.setMatrixAt(n, m4); C.body.setColorAt(n, col.set(COLORS[color].body)); n++;
+      C.col.setMatrixAt(n, m4); C.dark.setMatrixAt(n, m4); C.neu.setMatrixAt(n, m4); C.out.setMatrixAt(n, m4); C.col.setColorAt(n, col.set(COLORS[color].body)); C.dark.setColorAt(n, col.set(COLORS[color].dark)); n++;
     };
     // ループ内（回転しながら歩く）
     const NL = LOOP.N;
@@ -488,8 +508,8 @@ export class View {
       if (L.key !== key) { L.key = key; if (L.sp.material.map) L.sp.material.map.dispose(); L.sp.material.map = labelTex(rest + '匹', '#6b7280', '#fff'); L.sp.material.needsUpdate = true; }
       L.sp.visible = rest > 0;
     }
-    for (const k of ['body', 'face', 'white']) { C[k].count = n; C[k].instanceMatrix.needsUpdate = true; }
-    if (C.body.instanceColor) C.body.instanceColor.needsUpdate = true;
+    for (const k of ['col', 'dark', 'neu', 'out']) { C[k].count = n; C[k].instanceMatrix.needsUpdate = true; }
+    for (const k of ['col', 'dark']) if (C[k].instanceColor) C[k].instanceColor.needsUpdate = true;
     // 飛び乗り中の乗客
     for (const f of this.flying) {
       let d = (f.t / f.dur) * f.L, i = 1, x = f.pts[0][0], z = f.pts[0][1], dx = 1, dz = 0;
