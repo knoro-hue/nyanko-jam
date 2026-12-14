@@ -1,16 +1,17 @@
 // =========================================================
 //  にゃんこ渋滞フィーバー：画面操作・進行管理（ロジック⇔描画のつなぎ）
 // =========================================================
-import { Game, generateLevel, rng as mulberry32, MAX_SLOTS, VIP, difficultyLabel } from './logic.js';
+import { Game, MAX_SLOTS, VIP } from './logic.js';
+import { getStage, rng as mulberry32 } from './stages.js';
 import { View, COLORS } from './render.js';
 
 /* ---------- セーブ ---------- */
-const SAVE_KEY='nyanjam_v2';
+const SAVE_KEY='nyanjam_v3';
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();};
 let S=load();
 function load(){
   let s=null;try{s=JSON.parse(localStorage.getItem(SAVE_KEY));}catch(e){}
-  const def={lv:1,coins:0,items:{slot:2,vip:2,shuffle:2},login:{last:'',day:0},quests:{date:'',list:[],bonus:false},stats:{clears:0,fish:0,cats:0},sound:true,tutorial:false};
+  const def={stage:1,coins:0,items:{box:2,toy:2,churu:2},login:{last:'',day:0},quests:{date:'',list:[],bonus:false},stats:{clears:0,fish:0,cats:0},sound:true,tutorial:false};
   if(!s)return def;
   return Object.assign(def,s,{items:Object.assign(def.items,s.items||{}),stats:Object.assign(def.stats,s.stats||{})});
 }
@@ -18,18 +19,19 @@ function save(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(S));}catch(e){}
 
 /* ---------- ログボ・クエスト ---------- */
 const LOGIN_REWARDS=[
-  {coins:50},{shuffle:1},{slot:1},{coins:100},{vip:1},{slot:2},{slot:2,vip:2,shuffle:2,coins:200}
+  {coins:50},{churu:1},{box:1},{coins:100},{toy:1},{box:2},{box:2,toy:2,churu:2,coins:200}
 ];
 const QUEST_POOL=[
-  {id:'clear',  text:n=>`ステージを${n}回クリア`, goal:3,  reward:{slot:1}},
-  {id:'fish',   text:n=>`乗客の猫を${n}匹のせる`,     goal:400,reward:{shuffle:1}},
-  {id:'cats',   text:n=>`満員の車を${n}台送り出す`, goal:30, reward:{vip:1}},
+  {id:'clear',  text:n=>`ステージを${n}回クリア`, goal:3,  reward:{box:1}},
+  {id:'fish',   text:n=>`乗客の猫を${n}匹のせる`,     goal:400,reward:{churu:1}},
+  {id:'cats',   text:n=>`満員の猫バスを${n}台送り出す`, goal:30, reward:{toy:1}},
   {id:'noitem', text:n=>`アイテムなしで${n}回クリア`,goal:2,reward:{coins:80}},
   {id:'item',   text:n=>`アイテムを${n}回使う`,   goal:2,  reward:{coins:50}},
-  {id:'streak', text:n=>`失敗せずに${n}連続クリア`,goal:3, reward:{slot:1,vip:1}},
+  {id:'streak', text:n=>`失敗せずに${n}連続クリア`,goal:3, reward:{box:1,toy:1}},
 ];
-const QUEST_BONUS={slot:1,vip:1,shuffle:1,coins:100};
-function rewardText(r){const a=[];if(r.coins)a.push('🪙'+r.coins);if(r.slot)a.push('🅿️×'+r.slot);if(r.vip)a.push('🏗️×'+r.vip);if(r.shuffle)a.push('🎨×'+r.shuffle);return a.join(' ');}
+const QUEST_BONUS={box:1,toy:1,churu:1,coins:100};
+const ICON={box:'📦',toy:'🌾',churu:'🥫'};
+function rewardText(r){const a=[];if(r.coins)a.push('🐟'+r.coins);for(const k of ['box','toy','churu'])if(r[k])a.push(ICON[k]+'×'+r[k]);return a.join(' ');}
 function grant(r){for(const k in r){if(k==='coins')S.coins+=r[k];else S.items[k]=(S.items[k]||0)+r[k];}save();refreshHud();}
 function ensureQuests(){
   const t=today();
@@ -76,32 +78,34 @@ const SFX={
 const $=id=>document.getElementById(id);
 const cv=$('cv');
 const view=new View(cv);
-let game=null,over=false,vipMode=false,boardTimer=0,fishBuf=0;
-function startLevel(lv){
-  game=new Game(generateLevel(lv));view.load(game);over=false;setVip(false);boardTimer=0.6;refreshHud();
+let game=null,over=false,toyMode=false,fishBuf=0;
+function startStage(n){
+  $('loading').style.display='flex';
+  setTimeout(()=>{ // ステージ生成（検証込み）の間だけ「よみこみ中」
+    game=new Game(getStage(n));view.load(game);over=false;setToy(false);refreshHud();
+    $('loading').style.display='none';
+  },20);
 }
-function setVip(on){vipMode=on;view.vipMode=on;$('vipHint').style.display=on?'block':'none';refreshHud();}
+function setToy(on){toyMode=on;view.vipMode=on;$('vipHint').style.display=on?'block':'none';refreshHud();}
 const ev={left:id=>game.leftBoard(id)};
-
 function modalOpen(){return !$('modal').classList.contains('hidden');}
+
 cv.addEventListener('pointerdown',e=>{
   ac();
   if(!game||over||modalOpen()||!view.introDone())return;
   const pts=view.pick(e.clientX,e.clientY);if(!pts.length)return;
-  // 駐車場
   const low=pts[pts.length-1],si=view.slotPick(low.x,low.z);
-  if(si>=0){if(si!==VIP&&si>=game.open)tryItem('slot');else if(si===VIP&&game.slots[VIP]<0)tryItem('vip');return;}
-  // 車
+  if(si>=0){if(si!==VIP&&si>=game.open)tryItem('box');else if(si===VIP&&game.slots[VIP]<0)tryItem('toy');return;}
   let v=null;for(const p of pts){v=game.vehicleAt(p.x,p.z);if(v)break;}
-  if(!v||view.isAnimating(v.id))return;   // 動いている車は触れない（誤操作防止）
-  if(vipMode){
-    const r=game.lift(v.id);if(!r){toast('空いている駐車場がないよ');return;}
-    useItem('vip');setVip(false);SFX.meow();
+  if(!v||view.isAnimating(v.id))return;           // 動いている車は触れない（誤操作防止）
+  if(toyMode){
+    const r=game.lift(v.id);if(!r){toast('空いている待機スペースがないよ');return;}
+    useItem('toy');setToy(false);SFX.meow();
     view.liftOut(v.id,r.slot,()=>{game.arrived(v.id);SFX.park();});return;
   }
   const r=game.tap(v.id);
   if(r.type==='blocked'){view.bump(v.id,r.dist,r.blocker);SFX.honk();}
-  else if(r.type==='nolot'){view.slotShake=1;toast('駐車場がいっぱい！');SFX.honk();}
+  else if(r.type==='noslot'){view.slotShake=1;toast('待機スペースがいっぱい！');SFX.honk();}
   else if(r.type==='go'){SFX.go();SFX.meow();view.driveOut(v.id,r.slot,()=>{game.arrived(v.id);SFX.park();});}
 });
 
@@ -118,58 +122,61 @@ function loop(now){
           if(full){game.depart(e.id);SFX.full();view.depart(e.id,()=>{game.departed(e.id);S.stats.cats++;questEvent('cats');});}
         });
       }
+      const st=game.status();
+      if(st==='clear'){over=true;setTimeout(onClear,500);}else if(st==='over'){over=true;setTimeout(onOver,500);}
     }
     if(fishBuf>=10){questEvent('fish',fishBuf);fishBuf=0;}
-    if(!over){const st=game.status();if(st==='win'){over=true;setTimeout(onWin,500);}else if(st==='fail'){over=true;setTimeout(onFail,500);}}
+    view.exitable=new Set(game.vehicles.filter(v=>game.canExit(v.id)).map(v=>v.id));
     view.render();
     $('progFill').style.width=(game.progress()*100).toFixed(1)+'%';
-    $('progText').textContent=game.qi+' / '+game.total;
+    $('remain').textContent=game.remaining;
   }
   requestAnimationFrame(loop);
 }
 
-/* ---------- アイテム ---------- */
+/* ---------- アイテム（段ボール・猫じゃらし・ちゅ〜る） ---------- */
 function useItem(k){S.items[k]--;game.itemsUsed=true;questEvent('item');save();refreshHud();SFX.item();}
 function tryItem(k){
   if(!game||over)return;
-  if(k==='vip'&&vipMode){setVip(false);return;}
+  if(k==='toy'&&toyMode){setToy(false);return;}
   if((S.items[k]||0)<=0){toast('アイテムがないよ（ログボ・クエスト・ショップで入手）');return;}
-  if(k==='slot'){if(!game.addSlot()){toast('これ以上増やせないよ');return;}useItem('slot');toast('駐車場を1つ追加！');}
-  else if(k==='vip'){if(!game.canLift()){toast('空いている駐車場がないよ');return;}if(!game.vehicles.some(v=>v.state==='board')){toast('盤面に車がないよ');return;}setVip(true);}
-  else if(k==='shuffle'){const ch=game.shuffleColors();if(!ch.length){toast('入れ替えられる車がないよ');return;}ch.forEach(id=>view.setColor(id));useItem('shuffle');toast('車の色をシャッフル！');}
+  if(k==='box'){if(!game.addSlot()){toast('これ以上増やせないよ');return;}useItem('box');toast('📦 待機スペースを1つ追加！');}
+  else if(k==='toy'){if(!game.canLift()){toast('空いている待機スペースがないよ');return;}if(!game.vehicles.some(v=>v.state==='board')){toast('駐車場に猫バスがないよ');return;}setToy(true);}
+  else if(k==='churu'){const ch=game.shuffleColors();if(!ch.length){toast('入れ替えられる猫バスがないよ');return;}ch.forEach(id=>view.setColor(id));useItem('churu');toast('🥫 猫バスの色が入れ替わった！');}
 }
 document.querySelectorAll('.item[data-item]').forEach(b=>b.addEventListener('click',()=>{ac();tryItem(b.dataset.item);}));
 $('btnRetry').addEventListener('click',()=>{ac();if(!game)return;
-  modal(`<h2>やり直す？</h2><p>このステージを最初からやり直します。</p><div class="row"><button class="btn sub" onclick="closeModal()">やめる</button><button class="btn" onclick="closeModal();startLevel(S.lv)">やり直す</button></div>`);});
+  modal(`<h2>リトライ？</h2><p>このステージを最初からやり直します。</p><div class="row"><button class="btn sub" onclick="closeModal()">やめる</button><button class="btn" onclick="closeModal();startStage(S.stage)">リトライ</button></div>`);});
 
-/* ---------- クリア・失敗 ---------- */
-function onWin(){
+/* ---------- クリア・ゲームオーバー ---------- */
+function onClear(){
   SFX.win();
-  const coins=20+game.lv*2;S.coins+=coins;
+  const coins=20+game.id*2;S.coins+=coins;
   S.stats.clears++;questEvent('clear');questEvent('streak');if(!game.itemsUsed)questEvent('noitem');
-  const cleared=game.lv;S.lv=cleared+1;
-  let extra=null;if(cleared%5===0){extra={slot:1,vip:1,shuffle:1};grant(extra);}
-  save();refreshHud();
-  modal(`<div class="big">😻</div><h2>Lv ${cleared} クリア！</h2><p>渋滞解消！みんな乗れたよ<br><span class="reward">🪙 ${coins}</span>${extra?'<br>5ステージごとボーナス<br><span class="reward">'+rewardText(extra)+'</span>':''}</p>
-  <button class="btn green" onclick="closeModal();startLevel(S.lv)">つぎへ ▶</button>`);
+  const cleared=game.id;S.stage=cleared+1;
+  let extra=null;if(cleared%5===0){extra={box:1,toy:1,churu:1};grant(extra);}
+  save();refreshHud();confetti();
+  modal(`<div class="big">😻</div><h2>ステージ ${cleared} クリア！</h2><p>みんな猫バスに乗れたよ<br><span class="reward">🐟 ${coins}</span>${extra?'<br>5ステージごとボーナス<br><span class="reward">'+rewardText(extra)+'</span>':''}</p>
+  <button class="btn green" onclick="closeModal();startStage(S.stage)">つぎへ ▶</button>`);
 }
-function onFail(){
+function onOver(){
   SFX.fail();questEvent('fail');
   const can=game.open<MAX_SLOTS;
-  modal(`<div class="big">🙀</div><h2>駐車場がいっぱい…</h2><p>ループの猫が乗れる車がないよ。</p>
-   ${can?`<button class="btn green" ${S.items.slot>0?'':'disabled'} onclick="continueWith('item')">🅿️ 駐車場を追加して続ける（所持 ${S.items.slot}）</button>
-   <button class="btn" ${S.coins>=60?'':'disabled'} onclick="continueWith('coin')">🪙60 で駐車場を追加して続ける</button>`:''}
-   <button class="btn sub" onclick="closeModal();startLevel(S.lv)">🔄 やり直す</button>`);
+  modal(`<div class="big">🙀</div><h2>ゲームオーバー</h2><p>待機スペースが満杯で、ループの猫がどの猫バスにも乗れないよ。</p>
+   ${can?`<button class="btn green" ${S.items.box>0?'':'disabled'} onclick="continueWith('item')">📦 段ボールで待機スペースを増やして続ける（所持 ${S.items.box}）</button>
+   <button class="btn" ${S.coins>=60?'':'disabled'} onclick="continueWith('coin')">🐟60 で待機スペースを増やして続ける</button>`:''}
+   <button class="btn sub" onclick="closeModal();startStage(S.stage)">🔄 リトライ</button>`);
 }
 function continueWith(how){
-  if(how==='item'){if(S.items.slot<=0)return;S.items.slot--;questEvent('item');}else{if(S.coins<60)return;S.coins-=60;}
+  if(how==='item'){if(S.items.box<=0)return;S.items.box--;questEvent('item');}else{if(S.coins<60)return;S.coins-=60;}
   game.itemsUsed=true;game.addSlot();over=false;save();refreshHud();closeModal();
 }
+function confetti(){const c=$('confetti');c.innerHTML='';const cols=['#ff7eb6','#4a88ff','#ffd43b','#56cc6a','#ff9b3d','#a678ff'];for(let i=0;i<60;i++){const d=document.createElement('i');d.style.left=Math.random()*100+'%';d.style.background=cols[i%6];d.style.animationDelay=(Math.random()*0.6)+'s';d.style.transform=`rotate(${Math.random()*360}deg)`;c.appendChild(d);}setTimeout(()=>c.innerHTML='',2600);}
 
 /* ---------- UI ---------- */
 function refreshHud(){
-  $('lvNum').textContent=game?game.lv:S.lv;$('diff').textContent=difficultyLabel(game?game.lv:S.lv);$('coinNum').textContent=S.coins;
-  document.querySelectorAll('.item[data-item]').forEach(b=>{const n=S.items[b.dataset.item]||0;b.querySelector('.cnt').textContent=n;b.classList.toggle('empty',n<=0);b.classList.toggle('active',b.dataset.item==='vip'&&vipMode);});
+  $('lvNum').textContent=game?game.id:S.stage;$('diff').textContent=game?game.stage.tier:'';$('coinNum').textContent=S.coins;
+  document.querySelectorAll('.item[data-item]').forEach(b=>{const n=S.items[b.dataset.item]||0;b.querySelector('.cnt').textContent=n;b.classList.toggle('empty',n<=0);b.classList.toggle('active',b.dataset.item==='toy'&&toyMode);});
   $('questDot').classList.toggle('on',questClaimable());
 }
 let toastT=0;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),1500);}
@@ -177,7 +184,7 @@ function modal(html){$('modalBox').innerHTML=html;$('modal').classList.remove('h
 function closeModal(){$('modal').classList.add('hidden');}
 function showLogin(fresh){
   const day=S.login.day;
-  const ic=r=>Object.keys(r).length>2?'🎉':r.slot?'🅿️':r.vip?'🏗️':r.shuffle?'🎨':'🪙';
+  const ic=r=>Object.keys(r).length>2?'🎉':r.box?'📦':r.toy?'🌾':r.churu?'🥫':'🐟';
   const tiles=LOGIN_REWARDS.map((r,i)=>`<div class="${i+1<day?'got':''} ${i+1===day?'today':''}">${i+1}日目<b>${ic(r)}</b>${rewardText(r)}</div>`).join('');
   modal(`<h2>🎁 ログインボーナス</h2>${fresh?`<p>${day}日目のボーナスをゲット！<br><span class="reward">${rewardText(LOGIN_REWARDS[day-1])}</span></p>`:'<p>毎日ログインでアイテムがもらえるよ</p>'}<div class="cal">${tiles}</div><button class="btn" onclick="closeModal();afterLogin()">OK</button>`);
 }
@@ -195,16 +202,16 @@ function showQuests(){
 }
 function claimQuest(i){const q=S.quests.list[i],d=questDef(q.id);if(q.claimed||q.prog<d.goal)return;q.claimed=true;grant(d.reward);SFX.item();toast(rewardText(d.reward)+' ゲット！');showQuests();}
 function claimBonus(){if(S.quests.bonus||!S.quests.list.every(q=>q.claimed))return;S.quests.bonus=true;grant(QUEST_BONUS);SFX.win();showQuests();}
-const SHOP=[{k:'slot',ic:'🅿️',n:'駐車場+1',d:'ステージ中、駐車場を1台分ふやす',p:100},{k:'vip',ic:'🏗️',n:'VIPクレーン',d:'塞がれた車も1台つり上げてVIP駐車場へ',p:150},{k:'shuffle',ic:'🎨',n:'色シャッフル',d:'盤面の車の色を入れ替える',p:80}];
+const SHOP=[{k:'box',ic:'📦',n:'段ボール',d:'ステージ中、待機スペースを1つふやす',p:100},{k:'toy',ic:'🌾',n:'猫じゃらし',d:'塞がれた猫バスも1台つり出して特別スペース👑へ',p:150},{k:'churu',ic:'🥫',n:'ちゅ〜る',d:'駐車場の猫バスの色を入れ替える',p:80}];
 function showShop(){
-  modal(`<h2>🛒 ショップ</h2><p>所持 🪙 ${S.coins}<br><small>コインはステージクリアでたまるよ</small></p>`+SHOP.map((s,i)=>`<div class="shop"><span class="ic">${s.ic}</span><div class="t">${s.n}（所持${S.items[s.k]}）<small>${s.d}</small></div><button ${S.coins>=s.p?'':'disabled'} onclick="buy(${i})">🪙${s.p}</button></div>`).join('')+`<button class="btn sub" onclick="closeModal()">とじる</button>`);
+  modal(`<h2>🛒 ショップ</h2><p>所持 🐟 ${S.coins}<br><small>魚コインはステージクリアでたまるよ</small></p>`+SHOP.map((s,i)=>`<div class="shop"><span class="ic">${s.ic}</span><div class="t">${s.n}（所持${S.items[s.k]}）<small>${s.d}</small></div><button ${S.coins>=s.p?'':'disabled'} onclick="buy(${i})">🐟${s.p}</button></div>`).join('')+`<button class="btn sub" onclick="closeModal()">とじる</button>`);
 }
 function buy(i){const s=SHOP[i];if(S.coins<s.p)return;S.coins-=s.p;S.items[s.k]++;save();refreshHud();SFX.item();showShop();}
 function showMenu(){
   modal(`<h2>⚙️ 設定</h2>
    <button class="btn sub" onclick="toggleSound()">🔊 サウンド：${S.sound?'ON':'OFF'}</button>
    <button class="btn sub" onclick="showHelp()">❓ あそびかた</button>
-   <p style="font-size:13px">クリア ${S.stats.clears}回 / 乗せた猫 ${S.stats.fish}匹 / 送り出した車 ${S.stats.cats}台</p>
+   <p style="font-size:13px">クリア ${S.stats.clears}回 / 乗せた猫 ${S.stats.fish}匹 / 送り出した猫バス ${S.stats.cats}台</p>
    <button class="btn sub" style="color:#e03131" onclick="confirmReset()">データをリセット</button>
    <button class="btn" onclick="closeModal()">とじる</button>`);
 }
@@ -213,27 +220,26 @@ function confirmReset(){modal(`<h2>本当にリセット？</h2><p>レベル・�
 function resetData(){try{localStorage.removeItem(SAVE_KEY);}catch(e){}location.reload();}
 function showHelp(cb){
   modal(`<h2>あそびかた</h2><div class="big">🚌🐱</div>
-   <p style="text-align:left;font-size:14px">① 猫の車をタップすると、<b>屋根の矢印の向き</b>に走り出すよ。<br>
-   ② 前に車がいるとぶつかって戻ってくる。<b>出られる車から順番に</b>動かして渋滞をほどこう。<br>
-   ③ 外に出た車は道路を回って<b>駐車場</b>へ。中央のループをグルグル回る猫のうち、<b>のりばの正面に来た同じ色の猫</b>だけが乗るよ（8・12・20人乗り）。左上の列がなくなったら右上の列がループに入るよ。<br>
-   ④ 満員になった車は出発して駐車場が空く。<br>
-   ⑤ 駐車場が全部うまって、ループの猫がどの車にも乗れないと失敗！</p>
-   <p style="text-align:left;font-size:13px">🅿️駐車場+1：枠をふやす　🏗️VIPクレーン：塞がれた車も1台つり上げる　🎨色シャッフル：盤面の車の色を入れ替え<br>アイテムはログインボーナス・デイリークエスト・ショップで手に入るよ。</p>
+   <p style="text-align:left;font-size:14px">① 下の<b>駐車場</b>の猫バスをタップすると、<b>屋根の矢印</b>の向きに出庫するよ。光る矢印＝出られる、灰色の矢印＝塞がれている。<br>
+   ② 出庫した猫バスは道路を回って、真ん中の<b>待機スペース</b>に入るよ（空きがないと出庫できない）。<br>
+   ③ 上の猫たちは左上の列→右上の列の順に<b>ループ</b>へ入ってグルグル回る。<b>のりばの正面</b>に来た猫が、同じ色の猫バスに乗るよ。<br>
+   ④ 定員いっぱいになった猫バスは出発して、待機スペースが空く。<br>
+   ⑤ 全員運んで駐車場を空にすればクリア。待機スペースが満杯で誰も乗れなくなったらゲームオーバー。</p>
+   <p style="text-align:left;font-size:13px">📦段ボール：待機スペース+1　🌾猫じゃらし：塞がれた猫バスもつり出す　🥫ちゅ〜る：猫バスの色を入れ替え<br>👑の付いた猫バスは定員が多い特別な猫バスだよ。</p>
    <button class="btn" onclick="closeModal();${cb?'afterLogin()':''}">はじめる</button>`);
 }
 $('btnLogin').onclick=()=>{ac();showLogin(false);};
 $('btnQuest').onclick=()=>{ac();showQuests();};
 $('btnShop').onclick=()=>{ac();showShop();};
 $('btnMenu').onclick=()=>{ac();showMenu();};
-Object.assign(window,{closeModal,startLevel,continueWith,claimQuest,claimBonus,buy,showMenu,showHelp,showShop,showQuests,confirmReset,resetData,toggleSound,afterLogin,S});
+Object.assign(window,{closeModal,startStage,continueWith,claimQuest,claimBonus,buy,showMenu,showHelp,showShop,showQuests,confirmReset,resetData,toggleSound,afterLogin,S});
 
 /* ---------- 起動 ---------- */
-ensureQuests();startLevel(S.lv);requestAnimationFrame(loop);
-$('loading').remove();
+ensureQuests();startStage(S.stage);requestAnimationFrame(loop);
 const fresh=checkLogin();
 if(!S.tutorial){S.tutorial=true;save();if(fresh)afterLoginCb=()=>showLogin(true);showHelp(true);}
 else if(fresh)showLogin(true);
 setInterval(()=>{if(checkLogin()&&!modalOpen())showLogin(true);ensureQuests();refreshHud();},60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&checkLogin())showLogin(true);});
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
-window.__dbg={get game(){return game},view,startLevel};
+window.__dbg={get game(){return game},view,startStage};

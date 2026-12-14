@@ -74,26 +74,35 @@ html,body{margin:0;height:100%;overflow:hidden;background:#ffe8cc;font-family:-a
 .lv,.coins{white-space:nowrap}
 .lv small{font-size:11px;margin-left:6px;background:#ffd8a8;border-radius:8px;padding:1px 6px;vertical-align:middle}
 #stage{background:#bfe8a8 !important}
+.item.small{max-width:62px}
+#items{gap:6px}
+#confetti{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#confetti i{position:absolute;top:-20px;width:10px;height:14px;border-radius:3px;animation:fall 2.2s ease-in forwards}
+@keyframes fall{to{top:110%;transform:rotate(720deg) translateX(40px)}}
+#loading{background:rgba(159,214,138,.6);z-index:5}
 </style>
 </head>
 <body>
 <div id="app">
   <header id="hud">
-    <div class="lv">Lv <span id="lvNum">1</span><small id="diff">初級</small></div>
-    <div class="coins">🪙 <span id="coinNum">0</span></div>
+    <div class="lv">ステージ <span id="lvNum">1</span><small id="diff">初級</small></div>
+    <div class="coins">🐟 <span id="coinNum">0</span></div>
     <div class="hbtns">
       <button id="btnLogin" aria-label="ログインボーナス">🎁</button>
       <button id="btnQuest" aria-label="クエスト">📜<i id="questDot" class="dot"></i></button>
       <button id="btnShop" aria-label="ショップ">🛒</button>
-      <button id="btnMenu" aria-label="設定">⚙️</button>
     </div>
   </header>
-  <div id="stage"><canvas id="cv"></canvas><div id="prog"><div id="progBar"><i id="progFill"></i></div><span id="progText"></span><span class="pi">🐱</span></div><div id="vipHint">🏗️ つり上げる車をタップ！</div><div id="loading">よみこみ中…🐾</div></div>
+  <div id="stage"><canvas id="cv"></canvas>
+    <div id="prog"><div id="progBar"><i id="progFill"></i></div><span id="progText">のこり <b id="remain">0</b> 匹</span></div>
+    <div id="vipHint">🌾 つり出す猫バスをタップ！</div><div id="loading">よみこみ中…🐾</div><div id="confetti"></div>
+  </div>
   <footer id="items">
-    <button class="item" data-item="slot"><span class="ic">🅿️</span><span class="nm">駐車場+1</span><b class="cnt">0</b></button>
-    <button class="item" data-item="vip"><span class="ic">🏗️</span><span class="nm">VIPクレーン</span><b class="cnt">0</b></button>
-    <button class="item" data-item="shuffle"><span class="ic">🎨</span><span class="nm">色シャッフル</span><b class="cnt">0</b></button>
-    <button class="item" id="btnRetry"><span class="ic">🔄</span><span class="nm">やり直し</span></button>
+    <button class="item" data-item="box"><span class="ic">📦</span><span class="nm">段ボール</span><b class="cnt">0</b></button>
+    <button class="item" data-item="toy"><span class="ic">🌾</span><span class="nm">猫じゃらし</span><b class="cnt">0</b></button>
+    <button class="item" data-item="churu"><span class="ic">🥫</span><span class="nm">ちゅ〜る</span><b class="cnt">0</b></button>
+    <button class="item small" id="btnRetry"><span class="ic">🔄</span><span class="nm">リトライ</span></button>
+    <button class="item small" id="btnMenu"><span class="ic">⚙️</span><span class="nm">設定</span></button>
   </footer>
 </div>
 <div id="modal" class="hidden"><div class="box" id="modalBox"></div></div>

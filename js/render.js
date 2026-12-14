@@ -2,24 +2,22 @@
 //  3D描画・演出（Three.js）  ゲームルールは logic.js 側
 // =========================================================
 import * as THREE from '../lib/three.bundle.js';
-import { PLAZA, RING, VIP, SIZES, LOOP, loopPoint } from './logic.js';
+import { LOT as PLAZA, RING, VIP, SIZES, LOOP, loopPoint, GRID } from './logic.js';
 const { RoundedBoxGeometry, RoomEnvironment, mergeGeometries } = THREE;
 
 export const COLORS = [
-  { body: '#ff5d5d', dark: '#c92a2a', name: 'あか' },
+  { body: '#ff7eb6', dark: '#c2255c', name: 'ピンク' },
+  { body: '#4a88ff', dark: '#1c4fc4', name: 'ブルー' },
+  { body: '#ffd43b', dark: '#d99e00', name: 'イエロー' },
+  { body: '#56cc6a', dark: '#2b8a3e', name: 'グリーン' },
   { body: '#ff9b3d', dark: '#d9480f', name: 'オレンジ' },
-  { body: '#ffd43b', dark: '#d99e00', name: 'きいろ' },
-  { body: '#56cc6a', dark: '#2b8a3e', name: 'みどり' },
-  { body: '#3cd2e6', dark: '#0b8599', name: 'みずいろ' },
-  { body: '#4a88ff', dark: '#1c4fc4', name: 'あお' },
-  { body: '#a678ff', dark: '#6741d9', name: 'むらさき' },
-  { body: '#ff80bb', dark: '#c2255c', name: 'ピンク' },
+  { body: '#a678ff', dark: '#6741d9', name: 'パープル' },
 ];
 
 // ---------- 配置定数 ----------
-export const SLOT_Z = -7.75, SLOT_DX = 1.18, SLOT_LEN = 2.6;
+export const SLOT_Z = -8.0, SLOT_DX = 1.18, SLOT_LEN = 2.5;
 export const slotX = i => ((i === VIP ? 0 : i + 1) - 3.5) * SLOT_DX;
-const FEED_LANES = 3, FEED_W = 0.28, FEED_SP = 0.29, FEED_TOP = -13.35, FEED_X = 4.05, FEED_BOTTOM = -9.95;
+const FEED_LANES = 3, FEED_W = 0.28, FEED_SP = 0.29, FEED_TOP = -13.35, FEED_X = 4.05, FEED_BOTTOM = -10.35;
 const headingRot = ang => -ang; // (cos,sin)=(x,z) 方向 → three の rotation.y
 
 // ---------- 基本 ----------
@@ -48,7 +46,7 @@ function arrowShape(a) {
   return sh;
 }
 function buildVehicleGeo(size) {
-  const { len, wid } = SIZES[size];
+  const len = SIZES[size].len * GRID.cell - 0.08, wid = 0.92;
   const hl = len / 2, hw = wid / 2;
   const body = [], dark = [], neu = [];
   const GLASS = 0x8fd3ff, WHITE = 0xffffff, BLACK = 0x2a1d17, PINK = 0xff8fab, TIRE = 0x3b3640;
@@ -156,7 +154,7 @@ export class View {
     Object.assign(M, {
       neu: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3 }),
       white: mat(0xffffff, { roughness: 0.6 }), black: mat(0x2a1d17, { roughness: 0.2 }),
-      arrow: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }),
+      arrow: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x666666, roughness: 0.3 }), arrowOff: new THREE.MeshStandardMaterial({ color: 0x8b8f9c, roughness: 0.6 }), gold: mat(0xffc632, { roughness: 0.25, metalness: 0.3 }),
       plaza: mat(0xffffff, { roughness: 0.9 }), road: mat(0x8a93aa, { roughness: 0.85, side: THREE.DoubleSide }), line: mat(0xffffff, { roughness: 0.8 }),
       lot: mat(0x5d6476, { roughness: 0.9 }), slot: mat(0xffffff, { roughness: 0.6, side: THREE.DoubleSide }), slotLock: mat(0x69db7c, { roughness: 0.6, side: THREE.DoubleSide }), vip: mat(0xffc632, { roughness: 0.5, side: THREE.DoubleSide }),
       crowd: mat(0xf4e3cc, { roughness: 0.95 }), curb: mat(0xf4f1ea, { roughness: 0.7 }),
@@ -190,10 +188,10 @@ export class View {
     const plaza = new THREE.Mesh(new RoundedBoxGeometry(PLAZA.hx * 2 + 0.6, 0.12, PLAZA.hz * 2 + 0.55, 3, 0.25), M.curb);
     plaza.position.y = 0.0; plaza.receiveShadow = true; scene.add(plaza);
     const tiles = [];
-    for (let x = -PLAZA.hx; x < PLAZA.hx - 0.01; x += 0.95) for (let z = -PLAZA.hz; z < PLAZA.hz - 0.01; z += 0.95) tiles.push([x + 0.475, z + 0.475]);
-    const tm = new THREE.InstancedMesh(new RoundedBoxGeometry(0.9, 0.04, 0.9, 1, 0.05), M.plaza, tiles.length);
+    for (let x = -PLAZA.hx; x < PLAZA.hx - 0.01; x += 1) for (let z = -PLAZA.hz; z < PLAZA.hz - 0.01; z += 1) tiles.push([x + 0.5, z + 0.5]);
+    const tm = new THREE.InstancedMesh(new RoundedBoxGeometry(0.96, 0.04, 0.96, 1, 0.05), M.plaza, tiles.length);
     const mm = new THREE.Matrix4(), col = new THREE.Color();
-    tiles.forEach(([x, z], i) => { mm.makeTranslation(x, 0.06, z); tm.setMatrixAt(i, mm); tm.setColorAt(i, col.set(((Math.round(x * 2) + Math.round(z * 2)) & 2) ? 0xe6e4ec : 0xd8d6e0)); });
+    tiles.forEach(([x, z], i) => { mm.makeTranslation(x, 0.06, z); tm.setMatrixAt(i, mm); tm.setColorAt(i, col.set(((Math.floor(x + 10) + Math.floor(z + 10)) & 1) ? 0xeceaf1 : 0xdedce6)); });
     tm.receiveShadow = true; scene.add(tm);
     // 道路の白線（破線）
     const dash = new THREE.BoxGeometry(0.35, 0.01, 0.06);
@@ -220,7 +218,7 @@ export class View {
     for (let i = 0; i < 8; i++) {
       const m = new THREE.Mesh(outline, M.slot); m.rotation.x = -Math.PI / 2;
       m.position.set(slotX(i), 0.075, SLOT_Z); scene.add(m);
-      const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex(i === VIP ? 'VIP' : '+', null, i === VIP ? '#ffc632' : '#69db7c', 128, 128, i === VIP ? 46 : 96), depthWrite: false }));
+      const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex(i === VIP ? '👑' : '+', null, i === VIP ? '#ffc632' : '#69db7c', 128, 128, i === VIP ? 70 : 96), depthWrite: false }));
       sign.scale.set(0.9, 0.9, 1); sign.position.set(slotX(i), 0.2, SLOT_Z); scene.add(sign);
       const badge = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false }));
       badge.scale.set(0.98, 0.49, 1); badge.position.set(slotX(i), 0.6, SLOT_Z + SLOT_LEN / 2 + 0.2); badge.renderOrder = 10; badge.visible = false; scene.add(badge);
@@ -299,6 +297,7 @@ export class View {
       const add = (geo, m, cast = true) => { const me = new THREE.Mesh(geo, m); me.castShadow = cast; me.receiveShadow = true; inner.add(me); return me; };
       const parts = { body: add(g.body, this.CM[v.color].body), dark: add(g.dark, this.CM[v.color].dark) };
       add(g.neu, M.neu); parts.arrow = add(g.arrow, M.arrow, false);
+      if (v.special) { const cr = new THREE.Group(); const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.1, 16, 1, true), M.gold); cr.add(ring); for (let k = 0; k < 5; k++) { const c = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.13, 8), M.gold); const a = k / 5 * Math.PI * 2; c.position.set(Math.cos(a) * 0.17, 0.1, Math.sin(a) * 0.17); cr.add(c); } cr.position.set(g.len / 2 - 0.36, 1.42, 0); cr.traverse(m => m.castShadow = true); inner.add(cr); }
       scene.add(obj);
       this.vehicles.set(v.id, { obj, inner, parts, anim: null, drop: 0.25 + hash(i) * 0.5, wig: 0, hop: 0, phase: hash(i + 9) * 6, path: null });
     });
@@ -456,6 +455,7 @@ export class View {
       o.position.set(x, y, z); o.rotation.set(0, ry, 0); o.scale.setScalar(Math.max(0.001, sc));
       r.inner.rotation.z = rz; r.inner.scale.set(1, sy, 1);
       r.parts.arrow.visible = v.state === 'board';
+      if (v.state === 'board') { const ok = this.exitable ? this.exitable.has(id) : true; r.parts.arrow.material = ok ? M.arrow : M.arrowOff; r.parts.arrow.position.y = ok ? 0.03 + Math.abs(Math.sin(T * 5 + r.phase)) * 0.06 : 0; }
     }
     // 乗客の群衆
     const C = this.crowd, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s3 = new THREE.Vector3(1.15, 1.15, 1.15), col = new THREE.Color();
