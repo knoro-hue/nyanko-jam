@@ -11,9 +11,9 @@ export const LOT = { hx: GRID.w * GRID.cell / 2, hz: GRID.h * GRID.cell / 2 };
 export const RING = { hx: 5.25, top: -5.95, bottom: 5.75 }; // 周回道路（演出用）
 export const MAX_SLOTS = 7, VIP = 7;                        // スロット0..6＋特別スロット(7)
 export const SIZES = {
-  S: { len: 3, cap: 8 },
-  M: { len: 4, cap: 12 },
-  L: { len: 5, cap: 20 },
+  S: { len: 3, wid: 2, cap: 8 },    // 小さめの猫
+  M: { len: 3, wid: 3, cap: 12 },   // まんまる猫
+  L: { len: 4, wid: 3, cap: 20 },   // 大きな猫
 };
 export const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];      // 右・下(手前)・左・上(奥)
 export const NCOLORS = 6;
@@ -39,8 +39,8 @@ export function loopPoint(u) {
 
 // ---------- 車の形 ----------
 export function footprint(v) { // マス単位の幅・高さ
-  const L = SIZES[v.size].len;
-  return v.dir % 2 === 0 ? { w: L, h: 2 } : { w: 2, h: L };
+  const { len, wid } = SIZES[v.size];
+  return v.dir % 2 === 0 ? { w: len, h: wid } : { w: wid, h: len };
 }
 export function cellsOf(v) {
   const f = footprint(v), out = [];
@@ -56,8 +56,8 @@ export function worldOf(v) {
 export function scanPath(v, occ, self) {
   const f = footprint(v), [dx, dz] = DIRS[v.dir];
   let lanes, start, steps = 0;
-  if (dx) { lanes = [v.gz, v.gz + 1]; start = dx > 0 ? v.gx + f.w : v.gx - 1; }
-  else { lanes = [v.gx, v.gx + 1]; start = dz > 0 ? v.gz + f.h : v.gz - 1; }
+  if (dx) { lanes = []; for (let i = 0; i < f.h; i++) lanes.push(v.gz + i); start = dx > 0 ? v.gx + f.w : v.gx - 1; }
+  else { lanes = []; for (let i = 0; i < f.w; i++) lanes.push(v.gx + i); start = dz > 0 ? v.gz + f.h : v.gz - 1; }
   for (let p = start; ; p += dx || dz) {
     for (const l of lanes) {
       const x = dx ? p : l, z = dx ? l : p;
@@ -71,8 +71,8 @@ export function scanPath(v, occ, self) {
 // 出庫で通るマス（出庫中は予約して他の車と重ならないようにする）
 export function pathCells(v) {
   const out = [], f = footprint(v), [dx, dz] = DIRS[v.dir];
-  if (dx) { for (let x = dx > 0 ? v.gx + f.w : v.gx - 1; x >= 0 && x < GRID.w; x += dx) out.push([x, v.gz], [x, v.gz + 1]); }
-  else { for (let z = dz > 0 ? v.gz + f.h : v.gz - 1; z >= 0 && z < GRID.h; z += dz) out.push([v.gx, z], [v.gx + 1, z]); }
+  if (dx) { for (let x = dx > 0 ? v.gx + f.w : v.gx - 1; x >= 0 && x < GRID.w; x += dx) for (let i = 0; i < f.h; i++) out.push([x, v.gz + i]); }
+  else { for (let z = dz > 0 ? v.gz + f.h : v.gz - 1; z >= 0 && z < GRID.h; z += dz) for (let i = 0; i < f.w; i++) out.push([v.gx + i, z]); }
   return out;
 }
 export function buildOcc(vs, alive = () => true) {
@@ -88,7 +88,7 @@ export class Game {
     this.id = stage.id;
     this.vehicles = stage.vehicles.map((v, i) => {
       const S = SIZES[v.size];
-      return { id: i, gx: v.gx, gz: v.gz, dir: v.dir, size: v.size, color: v.color, cap: v.cap || S.cap, len: S.len * GRID.cell - 0.08, wid: 0.92, ...worldOf(v), state: 'board', left: false, slot: -1, count: 0, incoming: 0 };
+      return { id: i, gx: v.gx, gz: v.gz, dir: v.dir, size: v.size, color: v.color, cap: v.cap || S.cap, len: S.len * GRID.cell - 0.08, wid: S.wid * GRID.cell - 0.08, ...worldOf(v), state: 'board', left: false, slot: -1, count: 0, incoming: 0 };
     });
     this.occ = buildOcc(this.vehicles);
     this.queue = stage.passengers.slice();

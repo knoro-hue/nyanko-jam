@@ -18,7 +18,8 @@ export const COLORS = [
 export const SLOT_Z = -8.0, SLOT_DX = 1.18, SLOT_LEN = 2.5;
 export const slotX = i => ((i === VIP ? 0 : i + 1) - 3.5) * SLOT_DX;
 const FEED_LANES = 3, FEED_W = 0.28, FEED_SP = 0.29, FEED_TOP = -13.35, FEED_X = 4.05, FEED_BOTTOM = -10.35;
-const headingRot = ang => -ang; // (cos,sin)=(x,z) 方向 → three の rotation.y
+const headingRot = ang => -ang;
+function lerpYaw(a, b, t) { const d = ((b - a) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI; return a + d * t; } // (cos,sin)=(x,z) 方向 → three の rotation.y
 
 // ---------- 基本 ----------
 let renderer, scene, camera, cv;
@@ -50,52 +51,43 @@ function arrowShape(a) {
   sh.moveTo(a, 0); sh.lineTo(0, a * 0.9); sh.lineTo(0, a * 0.38); sh.lineTo(-a, a * 0.38); sh.lineTo(-a, -a * 0.38); sh.lineTo(0, -a * 0.38); sh.lineTo(0, -a * 0.9); sh.closePath();
   return sh;
 }
-function buildVehicleGeo(size) {
-  const len = SIZES[size].len * GRID.cell - 0.08, wid = 0.92;
-  const hl = len / 2, hw = wid / 2;
-  const body = [], dark = [], neu = [];
-  const GLASS = 0x8fd3ff, WHITE = 0xffffff, BLACK = 0x2a1d17, PINK = 0xff8fab, TIRE = 0x3b3640;
-  // タイヤ
-  const tire = new THREE.CylinderGeometry(0.16, 0.16, 0.12, 20);
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) neu.push(part(tire, { p: [sx * (hl - 0.28), 0.16, sz * (hw - 0.04)], r: [Math.PI / 2, 0, 0] }, TIRE));
-  // 車体・バンパー
-  body.push(part(new RoundedBoxGeometry(len, 0.4, wid, 3, 0.13), { p: [0, 0.38, 0] }));
-  dark.push(part(new RoundedBoxGeometry(len + 0.05, 0.11, wid + 0.03, 2, 0.05), { p: [0, 0.2, 0] }));
-  // 客室・窓・屋根
-  body.push(part(new RoundedBoxGeometry(len * 0.9, 0.34, wid * 0.9, 3, 0.12), { p: [-0.03, 0.7, 0] }));
-  neu.push(part(new RoundedBoxGeometry(len * 0.74, 0.2, wid * 0.94, 2, 0.06), { p: [-0.06, 0.71, 0] }, GLASS));
-  body.push(part(new RoundedBoxGeometry(len * 0.93, 0.1, wid * 0.93, 2, 0.05), { p: [-0.03, 0.89, 0] }));
-  // 屋根のしま
-  for (let x = -hl + 0.3; x < hl - 0.75; x += 0.28) dark.push(part(SPH, { p: [x, 0.94, 0], s: [0.06, 0.02, wid * 0.32] }));
-  const wh = new THREE.CylinderGeometry(0.007, 0.007, 0.22, 4);
-  // ヘッドライト・グリル
-  for (const z of [-1, 1]) neu.push(part(SPH, { p: [hl - 0.01, 0.42, z * (hw - 0.16)], s: [0.05, 0.07, 0.09] }, 0xfff3b0));
-  dark.push(part(new RoundedBoxGeometry(0.04, 0.1, wid * 0.4, 1, 0.02), { p: [hl + 0.0, 0.34, 0] }));
-  // 屋根から顔を出す運転手ねこ（大きな頭・うるうる目・白い口元）
-  const hx = hl - 0.42, hy = 1.08, R = 0.36;
-  body.push(part(SPH, { p: [hx, hy, 0], s: [R * 0.95, R * 0.86, R * 1.08] }));
-  neu.push(part(SPH, { p: [hx + 0.13, hy - 0.11, 0], s: [R * 0.72, R * 0.5, R * 0.86] }, WHITE));   // 白い口まわり
-  const cone = new THREE.ConeGeometry(0.15, 0.3, 20);
+// 香箱座り（おててナイナイ）の猫。走るときだけ足を出す
+function buildCatGeo(size) {
+  const L = SIZES[size].len * GRID.cell - 0.16, W = SIZES[size].wid * GRID.cell - 0.16;
+  const col = [], dark = [], neu = [], open = [], closed = [];
+  const WHITE = 0xffffff, BLACK = 0x2a1d17, PINK = 0xff9fb5, DARKLINE = 0x3a2a22;
+  const ry = 0.2 + W * 0.13, rx = L * 0.42, rz = W * 0.47, by = ry * 0.98, top = by + ry;
+  col.push(part(SPH, { p: [-L * 0.06, by, 0], s: [rx, ry, rz] }));                                 // ころんとした体
+  neu.push(part(SPH, { p: [L * 0.18, by * 0.85, 0], s: [rx * 0.55, ry * 0.75, rz * 0.62] }, WHITE)); // 白いむね
+  const r = Math.min(0.4, W * 0.3 + 0.03), hx = L / 2 - r * 0.92, hy = top - r * 0.15;
+  col.push(part(SPH, { p: [hx, hy, 0], s: [r * 0.96, r * 0.88, r * 1.06] }));                        // 大きな頭
+  neu.push(part(SPH, { p: [hx + r * 0.38, hy - r * 0.32, 0], s: [r * 0.62, r * 0.46, r * 0.78] }, WHITE));
+  const cone = new THREE.ConeGeometry(r * 0.42, r * 0.85, 20), wh = new THREE.CylinderGeometry(0.006, 0.006, r * 0.8, 4);
   for (const z of [-1, 1]) {
-    body.push(part(cone, { p: [hx - 0.06, hy + 0.28, z * 0.21], r: [z * 0.42, 0, -0.18] }));
-    neu.push(part(cone, { p: [hx - 0.01, hy + 0.26, z * 0.2], r: [z * 0.42, 0, -0.18], s: [0.6, 0.72, 0.4] }, PINK));
-    neu.push(part(SPH, { p: [hx + 0.28, hy + 0.05, z * 0.145], s: [0.05, 0.115, 0.088] }, BLACK));       // 大きな目
-    neu.push(part(SPH, { p: [hx + 0.315, hy + 0.1, z * 0.125], s: [0.02, 0.034, 0.028] }, WHITE));       // ハイライト
-    neu.push(part(SPH, { p: [hx + 0.32, hy - 0.005, z * 0.165], s: [0.01, 0.015, 0.013] }, WHITE));
-    neu.push(part(SPH, { p: [hx + 0.24, hy - 0.08, z * 0.26], s: [0.03, 0.035, 0.065] }, PINK));         // ほっぺ
-    for (const a of [-0.25, 0.15]) neu.push(part(wh, { p: [hx + 0.3, hy - 0.11 + a * 0.12, z * 0.24], r: [Math.PI / 2 + z * a, 0, 0] }, BLACK));
+    col.push(part(cone, { p: [hx - r * 0.12, hy + r * 0.8, z * r * 0.58], r: [z * 0.42, 0, -0.18] }));
+    neu.push(part(cone, { p: [hx - r * 0.0, hy + r * 0.74, z * r * 0.55], r: [z * 0.42, 0, -0.18], s: [0.58, 0.7, 0.42] }, PINK));
+    neu.push(part(SPH, { p: [hx + r * 0.66, hy - r * 0.2, z * r * 0.68], s: [r * 0.08, r * 0.1, r * 0.17] }, PINK));      // ほっぺ
+    for (const a of [-0.25, 0.15]) neu.push(part(wh, { p: [hx + r * 0.85, hy - r * 0.3 + a * r * 0.3, z * r * 0.62], r: [Math.PI / 2 + z * a, 0, 0] }, BLACK));
+    // ぱっちり目（出られる猫）
+    open.push(part(SPH, { p: [hx + r * 0.78, hy + r * 0.12, z * r * 0.4], s: [r * 0.13, r * 0.29, r * 0.22] }, BLACK));
+    open.push(part(SPH, { p: [hx + r * 0.9, hy + r * 0.26, z * r * 0.34], s: [r * 0.05, r * 0.09, r * 0.07] }, WHITE));
+    open.push(part(SPH, { p: [hx + r * 0.91, hy + r * 0.0, z * r * 0.45], s: [r * 0.03, r * 0.04, r * 0.035] }, WHITE));
+    // うとうと目（塞がれている猫）
+    closed.push(part(new THREE.TorusGeometry(r * 0.16, r * 0.035, 6, 14, Math.PI), { p: [hx + r * 0.83, hy + r * 0.12, z * r * 0.4], r: [0, Math.PI / 2, Math.PI] }, DARKLINE));
   }
-  neu.push(part(SPH, { p: [hx + 0.36, hy - 0.06, 0], s: [0.028, 0.022, 0.036] }, PINK));                 // 鼻
-  for (const z of [-0.08, 0, 0.08]) dark.push(part(SPH, { p: [hx + 0.0, hy + 0.3, z], s: [0.11, 0.022, 0.026] })); // おでこのしま
-  for (const z of [-1, 1]) neu.push(part(SPH, { p: [hx + 0.3, 0.95, z * 0.15], s: [0.09, 0.05, 0.075] }, WHITE));   // 前足
-  // しっぽ
-  const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(-hl + 0.05, 0.55, 0), new THREE.Vector3(-hl - 0.18, 0.62, 0), new THREE.Vector3(-hl - 0.2, 0.95, 0.05), new THREE.Vector3(-hl - 0.05, 1.12, 0.12)]);
-  dark.push(part(new THREE.TubeGeometry(curve, 16, 0.065, 10, false)));
-  // 屋根の矢印
-  const a = Math.min(0.3, len * 0.17);
-  const arrow = part(new THREE.ExtrudeGeometry(arrowShape(a), { depth: 0.025, bevelEnabled: false }), { p: [-0.3 - (len - 1.25) * 0.3, 0.945, 0], r: [-Math.PI / 2, 0, 0] });
-  const out = outlineGeo(merge([...body, ...dark, ...neu.map(noColor)]), 0.024);
-  return { body: merge(body), dark: merge(dark), neu: merge(neu), out, arrow, len, wid };
+  neu.push(part(SPH, { p: [hx + r * 0.94, hy - r * 0.12, 0], s: [r * 0.08, r * 0.065, r * 0.1] }, PINK));                 // 鼻
+  for (const z of [-0.3, 0, 0.3]) dark.push(part(SPH, { p: [hx - r * 0.05, hy + r * 0.84, z * r], s: [r * 0.3, r * 0.05, r * 0.08] })); // おでこのしま
+  for (let x = -L * 0.38; x < L * 0.08; x += 0.21) dark.push(part(SPH, { p: [x, top - 0.035, 0], s: [0.05, 0.03, rz * 0.62] }));       // 背中のしま
+  // 体に巻きつけたしっぽ
+  const tc = new THREE.CatmullRomCurve3([new THREE.Vector3(-L * 0.44, 0.14, 0), new THREE.Vector3(-L * 0.38, 0.1, rz * 0.8), new THREE.Vector3(-L * 0.05, 0.09, rz * 1.0), new THREE.Vector3(L * 0.2, 0.1, rz * 0.86)]);
+  col.push(part(new THREE.TubeGeometry(tc, 20, 0.07, 10, false)));
+  dark.push(part(SPH, { p: [L * 0.2, 0.1, rz * 0.86], s: [0.08, 0.075, 0.08] }));
+  // 背中の矢印
+  const a = Math.min(0.26, W * 0.24);
+  const arrow = part(new THREE.ExtrudeGeometry(arrowShape(a), { depth: 0.025, bevelEnabled: false }), { p: [-L * 0.16, top + 0.005, 0], r: [-Math.PI / 2, 0, 0] });
+  const out = outlineGeo(merge([...col, ...dark, ...neu.map(noColor), ...open.map(noColor)]), 0.022);
+  const leg = part(new THREE.CapsuleGeometry(0.06, 0.12, 4, 8), { p: [0, -0.08, 0] }, WHITE); // 走る足（付け根が原点）
+  return { col: merge(col), dark: merge(dark), neu: merge(neu), open: merge(open), closed: merge(closed), out, arrow, leg, len: L, wid: W, top, legs: [[L * 0.2, rz * 0.5], [L * 0.2, -rz * 0.5], [-L * 0.3, rz * 0.5], [-L * 0.3, -rz * 0.5]], legY: 0.2 };
 }
 
 // ---------- 乗客（小さな猫） ----------
@@ -175,7 +167,7 @@ export class View {
       crowd: mat(0xf4e3cc, { roughness: 0.95 }), curb: mat(0xf4f1ea, { roughness: 0.7 }),
     });
     this.CM = COLORS.map(c => ({ body: mat(new THREE.Color(c.body)), dark: mat(new THREE.Color(c.dark), { roughness: 0.45 }) }));
-    this.GEO = { S: buildVehicleGeo('S'), M: buildVehicleGeo('M'), L: buildVehicleGeo('L') };
+    this.GEO = { S: buildCatGeo('S'), M: buildCatGeo('M'), L: buildCatGeo('L') };
     this.PG = buildPassengerGeo();
     this.buildWorld();
     this.vehicles = new Map();
@@ -310,16 +302,23 @@ export class View {
     this.feedDisp = game.feed;
     game.vehicles.forEach((v, i) => {
       const g = this.GEO[v.size], obj = new THREE.Group(), inner = new THREE.Group(); obj.add(inner);
-      const add = (geo, m, cast = true) => { const me = new THREE.Mesh(geo, m); me.castShadow = cast; me.receiveShadow = true; inner.add(me); return me; };
-      const parts = { body: add(g.body, this.CM[v.color].body), dark: add(g.dark, this.CM[v.color].dark) };
-      add(g.neu, M.neu); add(g.out, M.out, false); parts.arrow = add(g.arrow, M.arrow, false);
-      if (v.special) { const cr = new THREE.Group(); const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.1, 16, 1, true), M.gold); cr.add(ring); for (let k = 0; k < 5; k++) { const c = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.13, 8), M.gold); const a = k / 5 * Math.PI * 2; c.position.set(Math.cos(a) * 0.17, 0.1, Math.sin(a) * 0.17); cr.add(c); } cr.position.set(g.len / 2 - 0.36, 1.42, 0); cr.traverse(m => m.castShadow = true); inner.add(cr); }
+      const add = (geo, m, cast = true, parent = inner) => { const me = new THREE.Mesh(geo, m); me.castShadow = cast; me.receiveShadow = true; parent.add(me); return me; };
+      const parts = { body: add(g.col, this.CM[v.color].body), dark: add(g.dark, this.CM[v.color].dark) };
+      add(g.neu, M.neu); parts.open = add(g.open, M.neu, false); parts.closed = add(g.closed, M.neu, false); add(g.out, M.out, false);
+      parts.arrow = add(g.arrow, M.arrow, false);
+      parts.legs = g.legs.map(([lx, lz]) => { const m = add(g.leg, M.neu); m.position.set(lx, g.legY, lz); m.visible = false; return m; });
+      // 背中に乗った子猫（乗車人数に合わせて増える）
+      parts.riders = [];
+      const spots = [[-0.32, -0.2], [-0.32, 0.2], [-0.08, -0.22], [-0.08, 0.22], [0.12, 0], [-0.2, 0]];
+      for (const [fx, fz] of spots) { const rg = new THREE.Group(); const m1 = new THREE.Mesh(this.PG.col, this.CM[v.color].body), m2 = new THREE.Mesh(this.PG.dark, this.CM[v.color].dark); rg.add(m1, m2, new THREE.Mesh(this.PG.neu, M.neu), new THREE.Mesh(this.PG.out, M.out)); rg.position.set(fx * g.len, g.top - 0.06, fz * g.wid); rg.scale.setScalar(0.85); rg.visible = false; inner.add(rg); parts.riders.push({ rg, m1, m2 }); }
+      if (v.special) { const cr = new THREE.Group(); const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.1, 16, 1, true), M.gold); cr.add(ring); for (let k = 0; k < 5; k++) { const c = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.13, 8), M.gold); const an = k / 5 * Math.PI * 2; c.position.set(Math.cos(an) * 0.17, 0.1, Math.sin(an) * 0.17); cr.add(c); } cr.position.set(g.len / 2 - 0.5, g.top + 0.42, 0); cr.traverse(m => m.castShadow = true); inner.add(cr); }
       scene.add(obj);
-      this.vehicles.set(v.id, { obj, inner, parts, anim: null, drop: 0.25 + hash(i) * 0.5, wig: 0, hop: 0, phase: hash(i + 9) * 6, path: null });
+      const slotScale = Math.min(1, (SLOT_DX - 0.22) / g.wid, (SLOT_LEN - 0.25) / g.len);
+      this.vehicles.set(v.id, { obj, inner, parts, g, slotScale, anim: null, drop: 0.25 + hash(i) * 0.5, wig: 0, hop: 0, phase: hash(i + 9) * 6, yaw: headingRot(v.ang), run: 0 });
     });
     this.syncAll();
   }
-  setColor(id) { const r = this.vehicles.get(id), v = this.game.vehicles[id]; r.parts.body.material = this.CM[v.color].body; r.parts.dark.material = this.CM[v.color].dark; r.wig = 0.4; }
+  setColor(id) { const r = this.vehicles.get(id), v = this.game.vehicles[id]; r.parts.body.material = this.CM[v.color].body; r.parts.dark.material = this.CM[v.color].dark; for (const q of r.parts.riders) { q.m1.material = this.CM[v.color].body; q.m2.material = this.CM[v.color].dark; } r.wig = 0.4; }
   isAnimating(id) { const r = this.vehicles.get(id); return !r || !!r.anim || r.drop > 0; }
   introDone() { for (const r of this.vehicles.values()) if (r.drop > 0) return false; return true; }
 
@@ -394,12 +393,18 @@ export class View {
     let obj = this.walkPool.pop();
     if (!obj) { obj = new THREE.Group(); const mb = new THREE.Mesh(this.PG.col, this.CM[0].body), md = new THREE.Mesh(this.PG.dark, this.CM[0].dark); mb.castShadow = true; obj.add(mb, md, new THREE.Mesh(this.PG.neu, M.neu), new THREE.Mesh(this.PG.out, M.out)); obj.userData.mb = mb; obj.userData.md = md; scene.add(obj); }
     obj.userData.mb.material = this.CM[v.color].body; obj.userData.md.material = this.CM[v.color].dark; obj.visible = true;
-    const sx = slotX(v.slot), door = SLOT_Z - SLOT_LEN / 2 + 0.15;
+    const sx = slotX(v.slot), door = SLOT_Z - 0.35;
     const pts = [[p.x, p.z], [p.x, LOOP.cz + LOOP.r + 0.45], [sx, SLOT_Z - SLOT_LEN / 2 - 0.35], [sx, door]];
     let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
     this.flying.push({ obj, t: 0, dur: Math.max(0.25, L / 7.5), pts, L, id, cb });
   }
-  depart(id, cb) { const r = this.vehicles.get(id); r.anim = { type: 'depart', t: 0, dur: 0.75, cb }; this.fxPop(this.game.vehicles[id], '♪'); }
+  depart(id, cb) { // 満員：くるっと向きを変えて道路へダッシュで去る
+    const r = this.vehicles.get(id), v = this.game.vehicles[id], sx = slotX(v.slot), side = sx <= 0 ? -1 : 1;
+    const pts = [new THREE.Vector3(sx, 0, SLOT_Z), new THREE.Vector3(sx, 0, SLOT_Z + 1.2), new THREE.Vector3(sx + side * 0.6, 0, RING.top), new THREE.Vector3(side * (RING.hx + 0.2), 0, RING.top + 0.2), new THREE.Vector3(side * 9, 0, RING.top + 0.4)];
+    const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.3);
+    r.anim = { type: 'drive', depart: true, curve, L: curve.getLength(), s: 0, speed: 0, leftAt: 2, leftDone: true, cb, t0: this.time + id * 1e-6 };
+    this.fxPop(v, '♪');
+  }
   fxPop(v, ch) {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex(ch, null, ch === '!' ? '#ff4d4f' : '#ff7eb6', 128, 128, 100), depthTest: false }));
     sp.renderOrder = 20; sp.scale.set(0.8, 0.8, 1);
@@ -425,11 +430,12 @@ export class View {
         const me = a.curve.getPointAt(Math.min(a.s, 0.9999)), hd = a.curve.getTangentAt(Math.min(a.s, 0.995));
         let hold = false;
         for (const [oid, o] of this.vehicles) { const b = o.anim; if (oid === id || !b || b.type !== 'drive' || b.t0 > a.t0) continue; const op = b.curve.getPointAt(Math.min(b.s, 0.9999)); const dx = op.x - me.x, dz = op.z - me.z, d = Math.hypot(dx, dz); if (d < 1.55 && (dx * hd.x + dz * hd.z) / (d || 1) > 0.2) { hold = true; break; } }
-        a.speed = hold ? 0 : Math.min(11, a.speed + dt * 40);
+        a.speed = hold ? 0 : Math.min(a.depart ? 9 : 11, a.speed + dt * 40);
+        { const tg = a.curve.getTangentAt(Math.min(a.s, 0.995)); r.yaw = lerpYaw(r.yaw, Math.atan2(-tg.z, tg.x), Math.min(1, dt * 14)); }
         const remain = (1 - a.s) * a.L; const sp = remain < 1.2 ? Math.max(2.5, a.speed * remain / 1.2) : a.speed;
         a.s = Math.min(1, a.s + sp * dt / a.L);
         if (!a.leftDone && a.s >= a.leftAt) { a.leftDone = true; ev.left(id); }
-        if (a.s >= 1) { r.anim = null; r.hop = 0.2; if (!a.leftDone) ev.left(id); a.cb && a.cb(); }
+        if (a.s >= 1) { r.anim = null; if (a.depart) r.obj.visible = false; else r.hop = 0.2; if (!a.leftDone) ev.left(id); a.cb && a.cb(); }
       } else if (a.type === 'lift') { a.t += dt; if (a.t >= a.dur) { r.anim = null; r.hop = 0.2; a.cb && a.cb(); } }
       else if (a.type === 'depart') { a.t += dt; if (a.t >= a.dur) { r.anim = null; r.obj.visible = false; a.cb && a.cb(); } }
     }
@@ -444,38 +450,48 @@ export class View {
     const G = this.game; if (!G) return;
     const T = this.time;
     const ease = t => t < 0 ? 0 : t > 1 ? 1 : 1 - Math.pow(1 - t, 3), eio = t => t < 0 ? 0 : t > 1 ? 1 : t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-    // 車
+    // 猫（ピース）
     for (const [id, r] of this.vehicles) {
-      const v = G.vehicles[id], o = r.obj, a = r.anim;
-      let x = v.x, z = v.z, y = 0, ry = headingRot(v.ang), sc = 1, sy = 1, rz = 0;
+      const v = G.vehicles[id], o = r.obj, a = r.anim, P = r.parts;
+      let x = v.x, z = v.z, y = 0, ry = headingRot(v.ang), sc = 1, sy = 1, rz = 0, run = false;
       if (v.state === 'gone') { o.visible = false; continue; }
-      o.visible = true;
+      if (!(a && a.type === 'drive' && a.depart && a.s >= 1)) o.visible = true;
       if (a && a.type === 'drive') {
-        const s = Math.min(a.s, 0.9999), p = a.curve.getPointAt(s), tg = a.curve.getTangentAt(Math.min(s, 0.995));
-        x = p.x; z = p.z; ry = Math.atan2(-tg.z, tg.x); y = Math.abs(Math.sin(T * 30)) * 0.03;
-        rz = -Math.min(0.08, a.speed * 0.01) * (a.s < 0.05 ? 1 : 0.3);
+        const s = Math.min(a.s, 0.9999), p = a.curve.getPointAt(s);
+        x = p.x; z = p.z; ry = r.yaw; run = a.speed > 0.1 || a.s < 0.02;
+        y = run ? Math.abs(Math.sin(T * 24 + r.phase)) * 0.07 : 0;
+        rz = run ? 0.06 : 0;
+        const k = a.depart ? 0 : Math.min(1, Math.max(0, (a.s - 0.82) / 0.18));
+        sc = a.depart ? r.slotScale : 1 + (r.slotScale - 1) * k;
       } else if (a && a.type === 'lift') {
-        const u = eio(a.t / a.dur); x = a.x0 + (a.x1 - a.x0) * u; z = a.z0 + (a.z1 - a.z0) * u; y = Math.sin(u * Math.PI) * 3.2; ry = a.a0 + (Math.PI / 2 - a.a0) * u;
-      } else if (v.state === 'parked' || (v.state === 'departing' && (!a || a.type !== 'depart'))) {
-        x = slotX(v.slot); z = SLOT_Z; ry = Math.PI / 2;
+        const u = eio(a.t / a.dur); x = a.x0 + (a.x1 - a.x0) * u; z = a.z0 + (a.z1 - a.z0) * u; y = Math.sin(u * Math.PI) * 3.2; ry = a.a0 + (Math.PI / 2 - a.a0) * u; sc = 1 + (r.slotScale - 1) * u; run = true;
+      } else if (v.state === 'parked' || v.state === 'departing') {
+        x = slotX(v.slot); z = SLOT_Z; ry = Math.PI / 2; sc = r.slotScale;
         if (v.count >= v.cap) y = Math.abs(Math.sin(T * 16)) * 0.12;
-      } else if (a && a.type === 'depart') {
-        const u = a.t / a.dur; x = slotX(v.slot); z = SLOT_Z - eio(u) * 1.6; ry = Math.PI / 2 + eio(u) * Math.PI * 2; y = Math.sin(Math.min(1, u) * Math.PI * 0.8) * 2.2; sc = 1 - eio(u);
-      } else if (v.state === 'board' || v.state === 'exiting') {
-        sy = 1 + Math.sin(T * 2.4 + r.phase) * 0.012;
+      } else {
+        sy = 1 + Math.sin(T * 2.4 + r.phase) * 0.02;                     // ゆっくり呼吸
         if (r.drop > 0) y = r.drop * r.drop * 26;
         if (a && a.type === 'bump') {
           const u = a.t / a.dur, off = (u < 0.45 ? eio(u / 0.45) : eio((1 - u) / 0.55)) * a.dist;
-          x += Math.cos(v.ang) * off; z += Math.sin(v.ang) * off;
-          if (u > 0.4 && u < 0.6) rz = 0.12;
+          x += Math.cos(v.ang) * off; z += Math.sin(v.ang) * off; run = u < 0.5;
+          if (u > 0.4 && u < 0.6) { rz = 0.14; }
         }
       }
+      if (!(a && a.type === 'drive')) r.yaw = ry;
       if (r.wig > 0) ry += Math.sin(r.wig * 50) * 0.1 * Math.min(1, r.wig * 4);
-      if (r.hop > 0) { const u = r.hop / 0.2; y += Math.sin(u * Math.PI) * 0.15; sy *= 1 - Math.sin(u * Math.PI) * 0.05; }
+      if (r.hop > 0) { const u = r.hop / 0.2; y += Math.sin(u * Math.PI) * 0.15; sy *= 1 - Math.sin(u * Math.PI) * 0.06; }
       o.position.set(x, y, z); o.rotation.set(0, ry, 0); o.scale.setScalar(Math.max(0.001, sc));
-      r.inner.rotation.z = rz; r.inner.scale.set(1, sy, 1);
-      r.parts.arrow.visible = v.state === 'board';
-      if (v.state === 'board') { const ok = this.exitable ? this.exitable.has(id) : true; r.parts.arrow.material = ok ? M.arrow : M.arrowOff; r.parts.arrow.position.y = ok ? 0.03 + Math.abs(Math.sin(T * 5 + r.phase)) * 0.06 : 0; }
+      // 走るときは足を出して体を伸ばす／座っているときはおててナイナイ
+      P.legs.forEach((m, i) => { m.visible = run; if (run) m.rotation.z = Math.sin(T * 26 + (i < 2 ? 0 : Math.PI) + (i % 2) * 0.6) * 0.9; });
+      r.inner.position.y = run ? 0.12 : 0; r.inner.rotation.z = rz; r.inner.scale.set(run ? 1.08 : 1, run ? sy * 0.92 : sy, 1);
+      const onBoard = v.state === 'board';
+      const ok = onBoard && (this.exitable ? this.exitable.has(id) : true);
+      P.arrow.visible = onBoard;
+      if (onBoard) { P.arrow.material = ok ? M.arrow : M.arrowOff; P.arrow.position.y = ok ? 0.02 + Math.abs(Math.sin(T * 5 + r.phase)) * 0.05 : 0; }
+      const awake = !onBoard || ok || run;
+      P.open.visible = awake; P.closed.visible = !awake;
+      const nR = v.cap ? Math.ceil(Math.min(1, (v.count) / v.cap) * P.riders.length) : 0;
+      P.riders.forEach((q, i) => { q.rg.visible = i < nR; if (q.rg.visible) q.rg.position.y = r.g.top - 0.06 + Math.abs(Math.sin(T * 6 + i)) * 0.02; });
     }
     // 乗客の群衆
     const C = this.crowd, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s3 = new THREE.Vector3(1.15, 1.15, 1.15), col = new THREE.Color();
@@ -523,7 +539,7 @@ export class View {
       S.m.material = i === VIP ? M.vip : locked ? M.slotLock : M.slot;
       S.m.position.y = 0.075 + (i === VIP && this.vipMode ? Math.abs(Math.sin(T * 6)) * 0.08 : 0);
       S.sign.visible = (locked || i === VIP) && id < 0;
-      const v = id >= 0 ? G.vehicles[id] : null, show = v && (v.state === 'parked' || v.state === 'departing') && !(this.vehicles.get(id).anim && this.vehicles.get(id).anim.type === 'depart');
+      const v = id >= 0 ? G.vehicles[id] : null, show = v && v.state === 'parked';
       S.badge.visible = !!show;
       if (show) { const key = v.count + '/' + v.cap + ':' + v.color; if (S.key !== key) { S.key = key; if (S.badge.material.map) S.badge.material.map.dispose(); S.badge.material.map = labelTex(v.count + '/' + v.cap, COLORS[v.color].dark, '#fff'); S.badge.material.needsUpdate = true; } }
       if (this.slotShake > 0) S.m.position.x = slotX(i) + Math.sin(this.slotShake * 60) * 0.06 * this.slotShake; else S.m.position.x = slotX(i);

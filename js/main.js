@@ -23,8 +23,8 @@ const LOGIN_REWARDS=[
 ];
 const QUEST_POOL=[
   {id:'clear',  text:n=>`ステージを${n}回クリア`, goal:3,  reward:{box:1}},
-  {id:'fish',   text:n=>`乗客の猫を${n}匹のせる`,     goal:400,reward:{churu:1}},
-  {id:'cats',   text:n=>`満員の猫バスを${n}台送り出す`, goal:30, reward:{toy:1}},
+  {id:'fish',   text:n=>`子猫を${n}匹のせる`,     goal:400,reward:{churu:1}},
+  {id:'cats',   text:n=>`子猫を乗せきった親猫を${n}台送り出す`, goal:30, reward:{toy:1}},
   {id:'noitem', text:n=>`アイテムなしで${n}回クリア`,goal:2,reward:{coins:80}},
   {id:'item',   text:n=>`アイテムを${n}回使う`,   goal:2,  reward:{coins:50}},
   {id:'streak', text:n=>`失敗せずに${n}連続クリア`,goal:3, reward:{box:1,toy:1}},
@@ -141,8 +141,8 @@ function tryItem(k){
   if(k==='toy'&&toyMode){setToy(false);return;}
   if((S.items[k]||0)<=0){toast('アイテムがないよ（ログボ・クエスト・ショップで入手）');return;}
   if(k==='box'){if(!game.addSlot()){toast('これ以上増やせないよ');return;}useItem('box');toast('📦 待機スペースを1つ追加！');}
-  else if(k==='toy'){if(!game.canLift()){toast('空いている待機スペースがないよ');return;}if(!game.vehicles.some(v=>v.state==='board')){toast('駐車場に猫バスがないよ');return;}setToy(true);}
-  else if(k==='churu'){const ch=game.shuffleColors();if(!ch.length){toast('入れ替えられる猫バスがないよ');return;}ch.forEach(id=>view.setColor(id));useItem('churu');toast('🥫 猫バスの色が入れ替わった！');}
+  else if(k==='toy'){if(!game.canLift()){toast('空いている待機スペースがないよ');return;}if(!game.vehicles.some(v=>v.state==='board')){toast('広場に親猫がいないよ');return;}setToy(true);}
+  else if(k==='churu'){const ch=game.shuffleColors();if(!ch.length){toast('入れ替えられる親猫がないよ');return;}ch.forEach(id=>view.setColor(id));useItem('churu');toast('🥫 親猫の色が入れ替わった！');}
 }
 document.querySelectorAll('.item[data-item]').forEach(b=>b.addEventListener('click',()=>{ac();tryItem(b.dataset.item);}));
 $('btnRetry').addEventListener('click',()=>{ac();if(!game)return;
@@ -156,13 +156,13 @@ function onClear(){
   const cleared=game.id;S.stage=cleared+1;
   let extra=null;if(cleared%5===0){extra={box:1,toy:1,churu:1};grant(extra);}
   save();refreshHud();confetti();
-  modal(`<div class="big">😻</div><h2>ステージ ${cleared} クリア！</h2><p>みんな猫バスに乗れたよ<br><span class="reward">🐟 ${coins}</span>${extra?'<br>5ステージごとボーナス<br><span class="reward">'+rewardText(extra)+'</span>':''}</p>
+  modal(`<div class="big">😻</div><h2>ステージ ${cleared} クリア！</h2><p>子猫たちがみんな親猫の背中に乗れたよ<br><span class="reward">🐟 ${coins}</span>${extra?'<br>5ステージごとボーナス<br><span class="reward">'+rewardText(extra)+'</span>':''}</p>
   <button class="btn green" onclick="closeModal();startStage(S.stage)">つぎへ ▶</button>`);
 }
 function onOver(){
   SFX.fail();questEvent('fail');
   const can=game.open<MAX_SLOTS;
-  modal(`<div class="big">🙀</div><h2>ゲームオーバー</h2><p>待機スペースが満杯で、ループの猫がどの猫バスにも乗れないよ。</p>
+  modal(`<div class="big">🙀</div><h2>ゲームオーバー</h2><p>待機スペースが満杯で、ループの子猫がどの親猫にも乗れないよ。</p>
    ${can?`<button class="btn green" ${S.items.box>0?'':'disabled'} onclick="continueWith('item')">📦 段ボールで待機スペースを増やして続ける（所持 ${S.items.box}）</button>
    <button class="btn" ${S.coins>=60?'':'disabled'} onclick="continueWith('coin')">🐟60 で待機スペースを増やして続ける</button>`:''}
    <button class="btn sub" onclick="closeModal();startStage(S.stage)">🔄 リトライ</button>`);
@@ -202,7 +202,7 @@ function showQuests(){
 }
 function claimQuest(i){const q=S.quests.list[i],d=questDef(q.id);if(q.claimed||q.prog<d.goal)return;q.claimed=true;grant(d.reward);SFX.item();toast(rewardText(d.reward)+' ゲット！');showQuests();}
 function claimBonus(){if(S.quests.bonus||!S.quests.list.every(q=>q.claimed))return;S.quests.bonus=true;grant(QUEST_BONUS);SFX.win();showQuests();}
-const SHOP=[{k:'box',ic:'📦',n:'段ボール',d:'ステージ中、待機スペースを1つふやす',p:100},{k:'toy',ic:'🌾',n:'猫じゃらし',d:'塞がれた猫バスも1台つり出して特別スペース👑へ',p:150},{k:'churu',ic:'🥫',n:'ちゅ〜る',d:'駐車場の猫バスの色を入れ替える',p:80}];
+const SHOP=[{k:'box',ic:'📦',n:'段ボール',d:'ステージ中、待機スペースを1つふやす',p:100},{k:'toy',ic:'🌾',n:'猫じゃらし',d:'塞がれた親猫も1台つり出して特別スペース👑へ',p:150},{k:'churu',ic:'🥫',n:'ちゅ〜る',d:'広場の親猫の色を入れ替える',p:80}];
 function showShop(){
   modal(`<h2>🛒 ショップ</h2><p>所持 🐟 ${S.coins}<br><small>魚コインはステージクリアでたまるよ</small></p>`+SHOP.map((s,i)=>`<div class="shop"><span class="ic">${s.ic}</span><div class="t">${s.n}（所持${S.items[s.k]}）<small>${s.d}</small></div><button ${S.coins>=s.p?'':'disabled'} onclick="buy(${i})">🐟${s.p}</button></div>`).join('')+`<button class="btn sub" onclick="closeModal()">とじる</button>`);
 }
@@ -211,7 +211,7 @@ function showMenu(){
   modal(`<h2>⚙️ 設定</h2>
    <button class="btn sub" onclick="toggleSound()">🔊 サウンド：${S.sound?'ON':'OFF'}</button>
    <button class="btn sub" onclick="showHelp()">❓ あそびかた</button>
-   <p style="font-size:13px">クリア ${S.stats.clears}回 / 乗せた猫 ${S.stats.fish}匹 / 送り出した猫バス ${S.stats.cats}台</p>
+   <p style="font-size:13px">クリア ${S.stats.clears}回 / 乗せた猫 ${S.stats.fish}匹 / 送り出した親猫 ${S.stats.cats}台</p>
    <button class="btn sub" style="color:#e03131" onclick="confirmReset()">データをリセット</button>
    <button class="btn" onclick="closeModal()">とじる</button>`);
 }
@@ -219,13 +219,13 @@ function toggleSound(){S.sound=!S.sound;save();showMenu();}
 function confirmReset(){modal(`<h2>本当にリセット？</h2><p>レベル・アイテム・コインがすべて消えます。</p><div class="row"><button class="btn sub" onclick="showMenu()">やめる</button><button class="btn" style="background:#e03131;box-shadow:0 3px 0 #a61e1e" onclick="resetData()">リセット</button></div>`);}
 function resetData(){try{localStorage.removeItem(SAVE_KEY);}catch(e){}location.reload();}
 function showHelp(cb){
-  modal(`<h2>あそびかた</h2><div class="big">🚌🐱</div>
-   <p style="text-align:left;font-size:14px">① 下の<b>駐車場</b>の猫バスをタップすると、<b>屋根の矢印</b>の向きに出庫するよ。光る矢印＝出られる、灰色の矢印＝塞がれている。<br>
-   ② 出庫した猫バスは道路を回って、真ん中の<b>待機スペース</b>に入るよ（空きがないと出庫できない）。<br>
-   ③ 上の猫たちは左上の列→右上の列の順に<b>ループ</b>へ入ってグルグル回る。<b>のりばの正面</b>に来た猫が、同じ色の猫バスに乗るよ。<br>
-   ④ 定員いっぱいになった猫バスは出発して、待機スペースが空く。<br>
-   ⑤ 全員運んで駐車場を空にすればクリア。待機スペースが満杯で誰も乗れなくなったらゲームオーバー。</p>
-   <p style="text-align:left;font-size:13px">📦段ボール：待機スペース+1　🌾猫じゃらし：塞がれた猫バスもつり出す　🥫ちゅ〜る：猫バスの色を入れ替え<br>👑の付いた猫バスは定員が多い特別な猫バスだよ。</p>
+  modal(`<h2>あそびかた</h2><div class="big">🐈🐾</div>
+   <p style="text-align:left;font-size:14px">① 下の<b>ねこ広場</b>で香箱座りしている親猫をタップすると、<b>背中の矢印</b>の向きにダッシュで出ていくよ。白く光る矢印＋ぱっちり目＝出られる、灰色の矢印＋うとうと目＝塞がれている。<br>
+   ② 出ていった親猫は道路を走って、真ん中の<b>待機スペース</b>に入るよ（空きがないと出られない）。<br>
+   ③ 上の子猫たちは左上の列→右上の列の順に<b>ループ</b>へ入ってグルグル回る。<b>のりばの正面</b>に来た子猫が、同じ色の親猫の背中に乗るよ。<br>
+   ④ 定員いっぱいになった親猫は出発して、待機スペースが空く。<br>
+   ⑤ 子猫を全員運んで広場を空にすればクリア。待機スペースが満杯で誰も乗れなくなったらゲームオーバー。</p>
+   <p style="text-align:left;font-size:13px">📦段ボール：待機スペース+1　🌾猫じゃらし：塞がれた親猫もつり出す　🥫ちゅ〜る：親猫の色を入れ替え<br>👑の付いた親猫はたくさん乗せられる特別な猫だよ。</p>
    <button class="btn" onclick="closeModal();${cb?'afterLogin()':''}">はじめる</button>`);
 }
 $('btnLogin').onclick=()=>{ac();showLogin(false);};
