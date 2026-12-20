@@ -18,12 +18,12 @@ export const SIZES = {
 export const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];      // 右・下(手前)・左・上(奥)
 export const NCOLORS = 6;
 
-export const LOOP = { cx: 0, cz: -11.1, hx: 1.6, r: 1.0, lanes: 2, laneW: 0.3, sp: 0.34, speed: 8 };
+export const LOOP = { cx: 0, cz: -11.45, hx: 2.2, r: 1.25, lanes: 2, laneW: 0.36, sp: 0.4, speed: 6.5 };
 LOOP.P = 4 * LOOP.hx + 2 * Math.PI * LOOP.r;
 LOOP.N = Math.floor(LOOP.P / LOOP.sp);
 LOOP.gateU = 3 * LOOP.hx + Math.PI * LOOP.r;
-LOOP.entryL = LOOP.hx - 1.1;
-LOOP.entryR = LOOP.hx + 1.1;
+LOOP.entryL = LOOP.hx - 1.6;
+LOOP.entryR = LOOP.hx + 1.6;
 export function loopPoint(u) {
   const { cx, cz, hx, r, P } = LOOP;
   u = ((u % P) + P) % P;

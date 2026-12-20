@@ -17,7 +17,7 @@ export const COLORS = [
 // ---------- 配置定数 ----------
 export const SLOT_Z = -8.0, SLOT_DX = 1.18, SLOT_LEN = 2.5;
 export const slotX = i => ((i === VIP ? 0 : i + 1) - 3.5) * SLOT_DX;
-const FEED_LANES = 3, FEED_W = 0.28, FEED_SP = 0.29, FEED_TOP = -13.35, FEED_X = 4.05, FEED_BOTTOM = -10.35;
+const FEED_LANES = 4, FEED_W = 0.34, FEED_SP = 0.38, FEED_X = 3.7, VIEW_TOP = -15.3, KIT = 1.45;
 const headingRot = ang => -ang;
 function lerpYaw(a, b, t) { const d = ((b - a) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI; return a + d * t; } // (cos,sin)=(x,z) 方向 → three の rotation.y
 
@@ -102,14 +102,17 @@ function buildCatGeo(size) {
   for (let x = -L * 0.38; x < L * 0.08; x += 0.21) dark.push(part(SPH, { p: [x, top - 0.035, 0], s: [0.05, 0.03, rz * 0.62] }));       // 背中のしま
   // 体に巻きつけたしっぽ
   const tc = new THREE.CatmullRomCurve3([new THREE.Vector3(-L * 0.44, 0.14, 0), new THREE.Vector3(-L * 0.38, 0.1, rz * 0.8), new THREE.Vector3(-L * 0.05, 0.09, rz * 1.0), new THREE.Vector3(L * 0.2, 0.1, rz * 0.86)]);
-  col.push(part(new THREE.TubeGeometry(tc, 20, 0.07, 10, false)));
-  dark.push(part(SPH, { p: [L * 0.2, 0.1, rz * 0.86], s: [0.08, 0.075, 0.08] }));
+  const tailSit = [part(new THREE.TubeGeometry(tc, 20, 0.075, 10, false))], tailSitTip = [part(SPH, { p: [L * 0.2, 0.1, rz * 0.86], s: [0.085, 0.08, 0.085] })];
+  // 走るときのしっぽ（付け根が原点。ピンと立てて振る）
+  const tr = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3(-0.16, 0.12, 0), new THREE.Vector3(-0.24, 0.38, 0), new THREE.Vector3(-0.16, 0.62, 0)]);
+  const tailRun = [part(new THREE.TubeGeometry(tr, 20, 0.08, 10, false))], tailRunTip = [part(SPH, { p: [-0.16, 0.62, 0], s: [0.095, 0.095, 0.095] })];
   // 背中の矢印
   const a = Math.min(0.26, W * 0.24);
   const arrow = part(new THREE.ExtrudeGeometry(arrowShape(a), { depth: 0.025, bevelEnabled: false }), { p: [-L * 0.16, top + 0.005, 0], r: [-Math.PI / 2, 0, 0] });
   const out = outlineGeo(merge([...col, ...big.map(noColor)]), 0.026); // 輪郭線は体の外形だけ（目や鼻には付けない）
-  const leg = part(new THREE.CapsuleGeometry(0.068, 0.17, 4, 10), { p: [0, -0.12, 0] }, WHITE); // 走る足（付け根が原点）
-  return { col: merge(col), dark: merge(dark), neu: merge(neu), open: merge(open), closed: merge(closed), out, arrow, leg, len: L, wid: W, top, legs: [[L * 0.22, rz * 0.48], [L * 0.22, -rz * 0.48], [-L * 0.28, rz * 0.5], [-L * 0.28, -rz * 0.5]], legY: 0.26 };
+  const leg = part(new THREE.CapsuleGeometry(0.075, 0.24, 4, 10), { p: [0, -0.17, 0] }, WHITE); // 走る足（付け根が原点）
+  const tails = { sit: merge(tailSit), sitTip: merge(tailSitTip), sitOut: outlineGeo(merge([...tailSit, ...tailSitTip]), 0.024), run: merge(tailRun), runTip: merge(tailRunTip), runOut: outlineGeo(merge([...tailRun, ...tailRunTip]), 0.024), base: [-L * 0.4, by * 1.25] };
+  return { tails, col: merge(col), dark: merge(dark), neu: merge(neu), open: merge(open), closed: merge(closed), out, arrow, leg, len: L, wid: W, top, legs: [[L * 0.22, rz * 0.48], [L * 0.22, -rz * 0.48], [-L * 0.28, rz * 0.5], [-L * 0.28, -rz * 0.5]], legY: 0.26 };
 }
 
 // ---------- 乗客（小さな猫） ----------
@@ -141,7 +144,7 @@ function buildPassengerGeo() { // 二頭身のころんとした猫
 function feedPoly(side) {
   const sg = side === 'L' ? -1 : 1, ex = sg * (side === 'L' ? -LOOP.entryL + LOOP.hx : LOOP.entryR - LOOP.hx);
   const top = LOOP.cz - LOOP.r;
-  return [[ex, top - LOOP.lanes * LOOP.laneW / 2 - 0.05], [ex, FEED_TOP], [sg * FEED_X, FEED_TOP], [sg * FEED_X, FEED_BOTTOM]];
+  return [[ex, top - LOOP.lanes * LOOP.laneW / 2 - 0.1], [ex, top - 1.2], [sg * FEED_X, top - 2.3], [sg * FEED_X, -60]]; // 奥は画面の外へ続く
 }
 const FEEDS = {};
 for (const sd of ['L', 'R']) { const pl = feedPoly(sd); let L = 0; const seg = []; for (let i = 1; i < pl.length; i++) { const l = Math.hypot(pl[i][0] - pl[i - 1][0], pl[i][1] - pl[i - 1][1]); seg.push(l); L += l; } FEEDS[sd] = { pl, seg, L }; }
@@ -149,7 +152,7 @@ function feedPath(side, s) {
   const F = FEEDS[side]; s = Math.max(0, Math.min(F.L, s));
   for (let i = 0; i < F.seg.length; i++) { const A = F.pl[i], B = F.pl[i + 1], l = F.seg[i]; if (s <= l || i === F.seg.length - 1) { const u = Math.min(1, s / l); return { x: A[0] + (B[0] - A[0]) * u, z: A[1] + (B[1] - A[1]) * u, hx: (B[0] - A[0]) / l, hz: (B[1] - A[1]) / l }; } s -= l; }
 }
-const FEED_VISIBLE = Math.floor((FEEDS.L.L - 0.2) / FEED_SP) * FEED_LANES;
+const FEED_VISIBLE = 150; // 画面に入る手前の分だけ描く
 function hash(i) { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
 
 // ---------- テキスト板 ----------
@@ -254,7 +257,7 @@ export class View {
       this.slots.push({ m, sign, badge, key: '' });
     }
     // 乗客エリア：タイルの広場、中央のループ（中島つき）、左右の待機列
-    const cz0 = FEED_BOTTOM + 0.6, cz1 = FEED_TOP - 0.75;
+    const cz0 = SLOT_Z - SLOT_LEN / 2 - 0.4, cz1 = -62;
     const cp = new THREE.Mesh(new RoundedBoxGeometry(SLOT_DX * 8 + 0.9, 0.08, cz0 - cz1, 2, 0.3), mat(0xe9ecf3, { roughness: 0.9 }));
     cp.position.set(0, 0, (cz0 + cz1) / 2); cp.receiveShadow = true; scene.add(cp);
     const band = (pointFn, total, w, y, color, closed) => {
@@ -283,8 +286,6 @@ export class View {
     const gs = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex('のりば', '#ff7eb6', '#fff', 192, 72, 38), depthTest: false })); gs.scale.set(1.2, 0.45, 1); gs.position.set(gp.x, 0.9, gp.z + 0.55); gs.renderOrder = 9; scene.add(gs);
     // 待機列（左右）
     for (const sd of ['L', 'R']) { const fp = s => feedPath(sd, s); const W2 = FEED_LANES * FEED_W + 0.25; band(fp, FEEDS[sd].L, W2, 0.05, 0xc5cad8); curb(fp, 0.25, FEEDS[sd].L, W2 / 2); curb(fp, 0.25, FEEDS[sd].L, -W2 / 2); }
-    this.feedLabel = {};
-    for (const sd of ['L', 'R']) { const end = FEEDS[sd].pl[3]; const sp = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false })); sp.scale.set(0.9, 0.45, 1); sp.position.set(end[0], 0.9, end[1] + 0.4); sp.renderOrder = 9; scene.add(sp); this.feedLabel[sd] = { sp, key: '' }; }
     // 乗客（インスタンス描画）
     const n = FEED_VISIBLE * 2 + LOOP.N * LOOP.lanes + 8;
     this.crowd = {
@@ -305,9 +306,9 @@ export class View {
   fit() {
     const w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
     renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
-    const pitch = 40 * Math.PI / 180, dir = new THREE.Vector3(0, Math.sin(pitch), Math.cos(pitch));
+    const pitch = 50 * Math.PI / 180, dir = new THREE.Vector3(0, Math.sin(pitch), Math.cos(pitch));
     const pts = [];
-    for (const x of [-PLAZA.hx - 0.15, PLAZA.hx + 0.15]) for (const z of [RING.bottom + 0.55, FEED_TOP - 0.25 - 0.45]) for (const y of [0, 0.6]) pts.push(new THREE.Vector3(x, y, z));
+    for (const x of [-PLAZA.hx - 0.15, PLAZA.hx + 0.15]) for (const z of [RING.bottom + 0.55, VIEW_TOP]) for (const y of [0, 0.6]) pts.push(new THREE.Vector3(x, y, z));
     const target = new THREE.Vector3(0, 0, -3); let d = 40;
     for (let it = 0; it < 80; it++) {
       camera.position.copy(target).addScaledVector(dir, d); camera.lookAt(target); camera.updateMatrixWorld();
@@ -333,6 +334,12 @@ export class View {
       add(g.neu, M.neu); parts.fur = [];
       parts.open = add(g.open, M.neu, false); parts.closed = add(g.closed, M.neu, false); add(g.out, M.out, false);
       parts.arrow = add(g.arrow, M.arrow, false);
+      { const T2 = g.tails, ts = new THREE.Group(), trn = new THREE.Group();
+        add(T2.sit, this.CM[v.color].body, true, ts); add(T2.sitTip, this.CM[v.color].dark, true, ts); add(T2.sitOut, M.out, false, ts);
+        parts.tailBody = [ts.children[0], trn]; inner.add(ts);
+        const tb = add(T2.run, this.CM[v.color].body, true, trn), tt = add(T2.runTip, this.CM[v.color].dark, true, trn); add(T2.runOut, M.out, false, trn);
+        trn.position.set(T2.base[0], T2.base[1], 0); trn.visible = false; inner.add(trn);
+        parts.tailSit = ts; parts.tailRun = trn; parts.tailMats = [ts.children[0], ts.children[1], tb, tt]; }
       parts.legs = g.legs.map(([lx, lz]) => { const m = add(g.leg, M.neu); m.position.set(lx, g.legY, lz); m.visible = false; return m; });
       // 背中に乗った子猫（乗車人数に合わせて増える）
       parts.riders = [];
@@ -345,7 +352,7 @@ export class View {
     });
     this.syncAll();
   }
-  setColor(id) { const r = this.vehicles.get(id), v = this.game.vehicles[id]; r.parts.body.material = this.CM[v.color].body; r.parts.dark.material = this.CM[v.color].dark; r.parts.fur.forEach((m, k) => m.material = this.CM[v.color].fur[k]); for (const q of r.parts.riders) { q.m1.material = this.CM[v.color].body; q.m2.material = this.CM[v.color].dark; } r.wig = 0.4; }
+  setColor(id) { const r = this.vehicles.get(id), v = this.game.vehicles[id]; r.parts.body.material = this.CM[v.color].body; r.parts.dark.material = this.CM[v.color].dark; const tm = r.parts.tailMats; tm[0].material = tm[2].material = this.CM[v.color].body; tm[1].material = tm[3].material = this.CM[v.color].dark; for (const q of r.parts.riders) { q.m1.material = this.CM[v.color].body; q.m2.material = this.CM[v.color].dark; } r.wig = 0.4; }
   isAnimating(id) { const r = this.vehicles.get(id); return !r || !!r.anim || r.drop > 0; }
   introDone() { for (const r of this.vehicles.values()) if (r.drop > 0) return false; return true; }
 
@@ -512,9 +519,15 @@ export class View {
       // 走り：対角の足が同時に出るトロット。体は持ち上がって上下に弾む
       const gp = T * 22 + r.phase;
       P.legs.forEach((m, i) => { m.visible = run; if (run) m.rotation.z = Math.sin(gp + ((i === 0 || i === 3) ? 0 : Math.PI)) * 0.75; });
-      r.inner.position.y = run ? 0.17 + Math.abs(Math.cos(gp)) * 0.04 : 0;
-      r.inner.rotation.z = rz + (run ? Math.sin(gp * 2) * 0.03 : 0);
-      r.inner.scale.set(run ? 1.06 : 1, run ? sy * 0.94 : sy, 1);
+      // 体全体：弾む・前後に波打つ（伸び縮み）・左右に揺れる
+      r.inner.position.y = run ? 0.17 + Math.abs(Math.cos(gp)) * 0.07 : 0;
+      r.inner.rotation.z = rz + (run ? Math.sin(gp * 2) * 0.08 : 0);
+      r.inner.rotation.x = run ? Math.sin(gp) * 0.06 : 0;
+      r.inner.scale.set(run ? 1.05 + Math.sin(gp * 2) * 0.06 : 1, run ? sy * (0.94 - Math.sin(gp * 2) * 0.05) : sy, 1);
+      // しっぽ：走るとピンと立てて大きく振る／座っているときは巻きつけて先だけ時々ぴょこっ
+      P.tailSit.visible = !run; P.tailRun.visible = run;
+      if (run) { P.tailRun.rotation.x = Math.sin(gp * 0.5) * 0.6; P.tailRun.rotation.z = -0.25 + Math.sin(gp) * 0.15; }
+      else { const tw = Math.max(0, Math.sin(T * 1.3 + r.phase * 3)); P.tailSit.rotation.y = Math.sin(T * 9 + r.phase) * 0.04 * tw; }
       const onBoard = v.state === 'board';
       const ok = onBoard && (this.exitable ? this.exitable.has(id) : true);
       P.arrow.visible = onBoard;
@@ -525,7 +538,7 @@ export class View {
       P.riders.forEach((q, i) => { q.rg.visible = i < nR; if (q.rg.visible) q.rg.position.y = r.g.top - 0.06 + Math.abs(Math.sin(T * 6 + i)) * 0.02; });
     }
     // 乗客の群衆
-    const C = this.crowd, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s3 = new THREE.Vector3(1.15, 1.15, 1.15), col = new THREE.Color();
+    const C = this.crowd, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s3 = new THREE.Vector3(KIT, KIT, KIT), col = new THREE.Color();
     let n = 0;
     const fm = new THREE.Matrix4(), ft = new THREE.Matrix4();
     let nf = 0;
@@ -554,13 +567,10 @@ export class View {
       const base = sd === 'L' ? fd : Math.max(G.split, fd);
       for (let i = i0; i < i1; i++) {
         const kk = i - base, rank = Math.floor(kk / FEED_LANES), lane = ((i % FEED_LANES) + FEED_LANES) % FEED_LANES;
-        const sAlong = Math.max(0, kk / FEED_LANES) * FEED_SP + 0.2; if (sAlong > FEEDS[sd].L - 0.1) break;
-        const p = feedPath(sd, sAlong), o = (lane - 1) * FEED_W;
+        const sAlong = Math.max(0, Math.floor(kk / FEED_LANES) + (kk - Math.floor(kk)) ) * FEED_SP + 0.25;
+        const p = feedPath(sd, sAlong), o = (lane - 1.5) * FEED_W; if (p.z < VIEW_TOP - 1.5) break;
         put(p.x - p.hz * o, p.z + p.hx * o, -p.hx, -p.hz, G.queue[i], i, (sd === 'L') === (G.feeding === 'L') ? feedMoving : 0);
       }
-      const rest = i1 - i0, L = this.feedLabel[sd], key = String(rest);
-      if (L.key !== key) { L.key = key; if (L.sp.material.map) L.sp.material.map.dispose(); L.sp.material.map = labelTex(rest + '匹', '#6b7280', '#fff'); L.sp.material.needsUpdate = true; }
-      L.sp.visible = rest > 0;
     }
     for (const k of this.crowdKeys) { C[k].count = n; C[k].instanceMatrix.needsUpdate = true; }
     C.feet.count = nf; C.feet.instanceMatrix.needsUpdate = true;
@@ -570,7 +580,7 @@ export class View {
       let d = (f.t / f.dur) * f.L, i = 1, x = f.pts[0][0], z = f.pts[0][1], dx = 1, dz = 0;
       for (; i < f.pts.length; i++) { const A = f.pts[i - 1], B = f.pts[i], l = Math.hypot(B[0] - A[0], B[1] - A[1]); dx = B[0] - A[0]; dz = B[1] - A[1]; if (d <= l || i === f.pts.length - 1) { const u = l ? Math.min(1, d / l) : 1; x = A[0] + dx * u; z = A[1] + dz * u; break; } d -= l; }
       const end = f.t / f.dur > 0.85 ? (1 - (f.t / f.dur - 0.85) / 0.15) : 1;
-      const st = Math.sin(f.t * 24); f.obj.position.set(x, 0.07 + Math.abs(st) * 0.06, z); f.obj.rotation.set(st * 0.18, Math.atan2(-dz, dx), 0, 'YXZ'); f.obj.userData.feet.forEach((ft, k) => { const sd = k ? 1 : -1; ft.position.x = 0.1 + sd * st * 0.07; ft.position.y = 0.02 + Math.max(0, sd * st) * 0.05; }); f.obj.scale.setScalar(1.15 * Math.max(0.05, end));
+      const st = Math.sin(f.t * 24); f.obj.position.set(x, 0.07 + Math.abs(st) * 0.06, z); f.obj.rotation.set(st * 0.18, Math.atan2(-dz, dx), 0, 'YXZ'); f.obj.userData.feet.forEach((ft, k) => { const sd = k ? 1 : -1; ft.position.x = 0.1 + sd * st * 0.07; ft.position.y = 0.02 + Math.max(0, sd * st) * 0.05; }); f.obj.scale.setScalar(KIT * Math.max(0.05, end));
     }
     // 駐車場
     for (let i = 0; i < 8; i++) {
