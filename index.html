@@ -80,18 +80,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:#ffe8cc;font-family:-a
 #confetti i{position:absolute;top:-20px;width:10px;height:14px;border-radius:3px;animation:fall 2.2s ease-in forwards}
 @keyframes fall{to{top:110%;transform:rotate(720deg) translateX(40px)}}
 #loading{background:rgba(159,214,138,.6);z-index:5}
-#pet{position:absolute;right:10px;bottom:10px;width:86px;height:86px;border-radius:50%;box-shadow:0 4px 0 #e8a87c,0 0 0 4px #fff;z-index:4;transition:transform .2s}
-#pet svg{width:100%;height:100%;display:block}
-#pet .eyes,#pet .mouth,#pet .spark{display:none}
-#pet[data-mood=idle] .e-idle,#pet[data-mood=happy] .e-happy,#pet[data-mood=wow] .e-wow,#pet[data-mood=sad] .e-sad,#pet[data-mood=sleep] .e-sleep{display:inline}
-#pet .m-norm{display:inline}#pet[data-mood=happy] .m-norm,#pet[data-mood=wow] .m-norm{display:none}#pet[data-mood=happy] .m-open,#pet[data-mood=wow] .m-open{display:inline}
-#pet[data-mood=happy] .spark{display:inline}
+#pet{position:absolute;right:6px;bottom:6px;width:92px;height:126px;border-radius:16px;background:#fff;box-shadow:0 3px 0 #e8a87c;z-index:4;pointer-events:none;overflow:hidden;opacity:.97}
+#pet img{width:100%;height:100%;object-fit:contain;display:block}
 #pet.bounce{animation:petb .5s}
-#pet[data-mood=happy].bounce{animation:peth .7s}
-@keyframes petb{30%{transform:translateY(-10px) scale(1.06)}60%{transform:translateY(0) scale(.97)}}
-@keyframes peth{20%{transform:translateY(-16px) rotate(-8deg)}45%{transform:translateY(0) rotate(6deg)}70%{transform:translateY(-8px) rotate(-3deg)}}
-#petBubble{position:absolute;right:92px;bottom:30px;background:#fff;border-radius:14px;padding:5px 10px;font-weight:800;font-size:13px;white-space:nowrap;box-shadow:0 2px 0 #e8a87c;opacity:0;transition:opacity .2s;pointer-events:none}
-#petBubble.on{opacity:1}
+@keyframes petb{30%{transform:translateY(-10px) scale(1.05)}60%{transform:translateY(0) scale(.97)}}
 </style>
 </head>
 <body>
@@ -107,30 +99,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#ffe8cc;font-family:-a
   </header>
   <div id="stage"><canvas id="cv"></canvas>
     <div id="prog"><div id="progBar"><i id="progFill"></i></div><span id="progText">のこり <b id="remain">0</b> 匹</span></div>
-    <div id="vipHint">🌾 つり出す猫バスをタップ！</div><div id="loading">よみこみ中…🐾</div><div id="confetti"></div><div id="pet" data-mood="idle"><div id="petBubble"></div>
-<svg viewBox="0 0 120 120" aria-label="ねこ">
- <defs><radialGradient id="pg" cx="50%" cy="40%" r="60%"><stop offset="0" stop-color="#fff9ef"/><stop offset="1" stop-color="#ffe6c7"/></radialGradient></defs>
- <circle cx="60" cy="60" r="58" fill="url(#pg)"/>
- <g stroke="#5a3d30" stroke-width="2.2" stroke-linejoin="round">
-  <path d="M22 50 L28 14 L52 34 Z" fill="#a98463"/><path d="M98 50 L92 14 L68 34 Z" fill="#a98463"/>
-  <path d="M28 44 L31 22 L45 34 Z" fill="#f6b3bf" stroke="none"/><path d="M92 44 L89 22 L75 34 Z" fill="#f6b3bf" stroke="none"/>
-  <path d="M60 28 C30 28 16 48 18 66 L10 70 L19 75 L13 82 L24 84 L22 92 L34 90 C42 101 52 104 60 104 C68 104 78 101 86 90 L98 92 L96 84 L107 82 L101 75 L110 70 L102 66 C104 48 90 28 60 28 Z" fill="#fff"/>
- </g>
- <path d="M60 29 C36 29 21 44 19 60 C30 58 40 50 52 62 L60 74 L68 62 C80 50 90 58 101 60 C99 44 84 29 60 29 Z" fill="#a98463"/>
- <path d="M60 29 C55 40 54 52 60 70 C66 52 65 40 60 29 Z" fill="#fff"/>
- <g stroke="#6e5240" stroke-width="2.4" stroke-linecap="round" fill="none"><path d="M44 36 l3 8"/><path d="M38 41 l4 7"/><path d="M76 36 l-3 8"/><path d="M82 41 l-4 7"/></g>
- <ellipse cx="34" cy="76" rx="7" ry="4" fill="#ffb3c1" opacity=".75"/><ellipse cx="86" cy="76" rx="7" ry="4" fill="#ffb3c1" opacity=".75"/>
- <g class="eyes e-idle" stroke="#3a2a22" stroke-width="3" stroke-linecap="round" fill="none"><path d="M36 64 q8 -5 15 0"/><path d="M69 64 q7 -5 15 0"/><path d="M38 66 q6 4 11 0" stroke-width="2"/><path d="M71 66 q6 4 11 0" stroke-width="2"/></g>
- <g class="eyes e-happy" stroke="#3a2a22" stroke-width="3.4" stroke-linecap="round" fill="none"><path d="M36 67 q7.5 -10 15 0"/><path d="M69 67 q7.5 -10 15 0"/></g>
- <g class="eyes e-wow"><ellipse cx="43" cy="63" rx="7" ry="9" fill="#3a2a22"/><ellipse cx="77" cy="63" rx="7" ry="9" fill="#3a2a22"/><circle cx="45.5" cy="59" r="3" fill="#fff"/><circle cx="79.5" cy="59" r="3" fill="#fff"/><circle cx="41" cy="67" r="1.4" fill="#fff"/><circle cx="75" cy="67" r="1.4" fill="#fff"/></g>
- <g class="eyes e-sad" stroke="#3a2a22" stroke-width="3" stroke-linecap="round" fill="none"><path d="M36 60 q8 6 15 3"/><path d="M84 60 q-8 6 -15 3"/><path d="M47 68 q1 6 -1 9" stroke="#7cc4ff" stroke-width="3"/></g>
- <g class="eyes e-sleep" stroke="#3a2a22" stroke-width="3" stroke-linecap="round" fill="none"><path d="M36 64 q8 5 15 0"/><path d="M69 64 q7 5 15 0"/><text x="88" y="34" font-size="14" fill="#7d8597" stroke="none" font-weight="900">z</text><text x="98" y="24" font-size="10" fill="#7d8597" stroke="none" font-weight="900">z</text></g>
- <path d="M56 74 h8 l-4 4.5 z" fill="#f48aa0"/>
- <path class="mouth m-norm" d="M53 81 q3.5 3 7 0 q3.5 3 7 0" stroke="#3a2a22" stroke-width="2" fill="none" stroke-linecap="round"/>
- <path class="mouth m-open" d="M54 81 q6 10 12 0 z" fill="#e85d78" stroke="#3a2a22" stroke-width="2"/>
- <g stroke="#5a3d30" stroke-width="1.4" opacity=".7"><path d="M30 78 l-18 -3"/><path d="M30 82 l-17 3"/><path d="M90 78 l18 -3"/><path d="M90 82 l17 3"/></g>
- <g class="spark" fill="#ffd43b"><path d="M16 22 l3 7 7 3 -7 3 -3 7 -3 -7 -7 -3 7 -3z"/><path d="M104 96 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2z"/></g>
-</svg></div>
+    <div id="vipHint">🌾 つり出す猫バスをタップ！</div><div id="loading">よみこみ中…🐾</div><div id="confetti"></div><div id="pet" data-mood="hello"><img id="petImg" src="assets/pet/hello.png" alt="ねこ"></div>
   </div>
   <footer id="items">
     <button class="item" data-item="box"><span class="ic">📦</span><span class="nm">段ボール</span><b class="cnt">0</b></button>

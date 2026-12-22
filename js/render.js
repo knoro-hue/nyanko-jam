@@ -25,7 +25,7 @@ function lerpYaw(a, b, t) { const d = ((b - a) % (Math.PI * 2) + Math.PI * 3) % 
 let renderer, scene, camera, cv;
 const M = {};
 // アニメ調（トゥーン陰影＋輪郭線）
-const GRAD = (() => { const d = new Uint8Array([110, 110, 110, 255, 190, 190, 190, 255, 255, 255, 255, 255]); const t = new THREE.DataTexture(d, 3, 1); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
+const GRAD = (() => { const d = new Uint8Array([168, 168, 168, 255, 214, 214, 214, 255, 255, 255, 255, 255]); const t = new THREE.DataTexture(d, 3, 1); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
 const mat = (color, o = {}) => { const { roughness, metalness, ...rest } = o; return new THREE.MeshToonMaterial(Object.assign({ color, gradientMap: GRAD }, rest)); };
 const OUTLINE = new THREE.MeshBasicMaterial({ color: 0x5a3d30, side: THREE.BackSide });
 function outlineGeo(g, t) { const o = g.clone(); const p = o.attributes.position, n = o.attributes.normal; for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + n.getX(i) * t, p.getY(i) + n.getY(i) * t, p.getZ(i) + n.getZ(i) * t); return o; }
@@ -73,6 +73,7 @@ function buildCatGeo(size) {
   const ry = 0.2 + W * 0.13, rx = L * 0.42, rz = W * 0.47, by = ry * 0.98, top = by + ry;
   col.push(part(SPH, { p: [-L * 0.02, by, 0], s: [rx, ry, rz * 0.94] }));                           // ころんとした体
   col.push(part(SPH, { p: [-L * 0.2, by * 1.05, 0], s: [rx * 0.66, ry * 1.08, rz] }));               // ふっくらしたお尻
+  { const g = part(SPH, { p: [-L * 0.04, by * 0.62, 0], s: [rx * 1.01, ry * 0.68, rz * 0.99] }, WHITE); neu.push(g); big.push(g); } // 白いおなか側（上は色の模様）
   for (const [dx, dy, k] of [[0.18, 0.85, 1], [0.27, 0.62, 0.7], [0.24, 1.15, 0.6]]) { const g = part(SPH, { p: [L * dx, by * dy, 0], s: [rx * 0.5 * k, ry * 0.72 * k, rz * 0.6 * k] }, WHITE); neu.push(g); big.push(g); } // ふわふわのむね毛
   const r = Math.min(0.42, W * 0.3 + 0.05), hx = L / 2 - r * 0.85, hy = top + r * 0.3;
   col.push(part(SPH, { p: [hx, hy, 0], s: [r * 0.96, r * 0.88, r * 1.06] }));                        // 大きな頭
@@ -83,7 +84,7 @@ function buildCatGeo(size) {
   }
   for (let i = -2; i <= 2; i++) { const g = part(tuft, { p: [hx + r * 0.42, hy - r * 0.86, i * r * 0.2], s: [r * 0.12, r * 0.3, r * 0.1], r: [i * 0.25, 0, Math.PI * 0.82] }, WHITE); neu.push(g); big.push(g); } // 胸のふわ毛
   for (const [z, k] of [[0, 1], [-0.12, 0.7], [0.12, 0.7]]) col.push(part(tuft, { p: [hx - r * 0.05, hy + r * 0.86, z * r], s: [r * 0.07 * k, r * 0.22 * k, r * 0.06 * k], r: [z * 2, 0, -0.3] }));       // 頭のアホ毛
-  { const g = part(SPH, { p: [hx + r * 0.38, hy - r * 0.32, 0], s: [r * 0.62, r * 0.46, r * 0.78] }, WHITE); neu.push(g); big.push(g); }
+  { const g = part(SPH, { p: [hx + r * 0.3, hy - r * 0.42, 0], s: [r * 0.7, r * 0.44, r * 0.9] }, WHITE); neu.push(g); big.push(g); }  // 白い口まわり（目にはかからない）
   const cone = new THREE.ConeGeometry(r * 0.46, r * 0.98, 20), wh = new THREE.CylinderGeometry(0.006, 0.006, r * 0.8, 4);
   for (const z of [-1, 1]) {
     col.push(part(cone, { p: [hx - r * 0.12, hy + r * 0.84, z * r * 0.58], r: [z * 0.42, 0, -0.18] }));
@@ -91,11 +92,10 @@ function buildCatGeo(size) {
     neu.push(part(SPH, { p: [hx + r * 0.66, hy - r * 0.2, z * r * 0.68], s: [r * 0.08, r * 0.1, r * 0.17] }, PINK));      // ほっぺ
     for (const a of [-0.25, 0.15]) neu.push(part(wh, { p: [hx + r * 0.85, hy - r * 0.3 + a * r * 0.3, z * r * 0.62], r: [Math.PI / 2 + z * a, 0, 0] }, BLACK));
     // ぱっちり目（出られる猫）
-    open.push(part(SPH, { p: [hx + r * 0.78, hy + r * 0.12, z * r * 0.4], s: [r * 0.13, r * 0.29, r * 0.22] }, BLACK));
-    open.push(part(SPH, { p: [hx + r * 0.9, hy + r * 0.26, z * r * 0.34], s: [r * 0.05, r * 0.09, r * 0.07] }, WHITE));
-    open.push(part(SPH, { p: [hx + r * 0.91, hy + r * 0.0, z * r * 0.45], s: [r * 0.03, r * 0.04, r * 0.035] }, WHITE));
+    open.push(part(SPH, { p: [hx + r * 0.84, hy + r * 0.16, z * r * 0.4], s: [r * 0.12, r * 0.17, r * 0.16] }, BLACK));      // まるい黒目
+    open.push(part(SPH, { p: [hx + r * 0.95, hy + r * 0.22, z * r * 0.36], s: [r * 0.03, r * 0.045, r * 0.04] }, WHITE));  // 小さな光
     // うとうと目（塞がれている猫）
-    closed.push(part(new THREE.TorusGeometry(r * 0.16, r * 0.035, 6, 14, Math.PI), { p: [hx + r * 0.83, hy + r * 0.12, z * r * 0.4], r: [0, Math.PI / 2, Math.PI] }, DARKLINE));
+    closed.push(part(new THREE.TorusGeometry(r * 0.15, r * 0.035, 6, 14, Math.PI), { p: [hx + r * 0.86, hy + r * 0.16, z * r * 0.4], r: [0, Math.PI / 2, Math.PI] }, DARKLINE));
   }
   neu.push(part(SPH, { p: [hx + r * 0.94, hy - r * 0.12, 0], s: [r * 0.08, r * 0.065, r * 0.1] }, PINK));                 // 鼻
   for (const z of [-0.3, 0, 0.3]) dark.push(part(SPH, { p: [hx - r * 0.05, hy + r * 0.84, z * r], s: [r * 0.3, r * 0.05, r * 0.08] })); // おでこのしま
@@ -109,7 +109,7 @@ function buildCatGeo(size) {
   // 背中の矢印
   const a = Math.min(0.26, W * 0.24);
   const arrow = part(new THREE.ExtrudeGeometry(arrowShape(a), { depth: 0.025, bevelEnabled: false }), { p: [-L * 0.16, top + 0.005, 0], r: [-Math.PI / 2, 0, 0] });
-  const out = outlineGeo(merge([...col, ...big.map(noColor)]), 0.026); // 輪郭線は体の外形だけ（目や鼻には付けない）
+  const out = outlineGeo(merge([...col, ...big.map(noColor)]), 0.03); // 輪郭線は体の外形だけ（目や鼻には付けない）
   const leg = part(new THREE.CapsuleGeometry(0.075, 0.24, 4, 10), { p: [0, -0.17, 0] }, WHITE); // 走る足（付け根が原点）
   const tails = { sit: merge(tailSit), sitTip: merge(tailSitTip), sitOut: outlineGeo(merge([...tailSit, ...tailSitTip]), 0.024), run: merge(tailRun), runTip: merge(tailRunTip), runOut: outlineGeo(merge([...tailRun, ...tailRunTip]), 0.024), base: [-L * 0.4, by * 1.25] };
   return { tails, col: merge(col), dark: merge(dark), neu: merge(neu), open: merge(open), closed: merge(closed), out, arrow, leg, len: L, wid: W, top, legs: [[L * 0.22, rz * 0.48], [L * 0.22, -rz * 0.48], [-L * 0.28, rz * 0.5], [-L * 0.28, -rz * 0.5]], legY: 0.26 };
@@ -125,12 +125,13 @@ function buildPassengerGeo() { // 二頭身のころんとした猫
   for (const z of [-1, 1]) {
     col.push(part(cone, { p: [0.04, 0.43, z * 0.088], r: [z * 0.45, 0, -0.15] }));
     neu.push(part(cone, { p: [0.055, 0.42, z * 0.083], r: [z * 0.45, 0, -0.15], s: [0.55, 0.65, 0.4] }, P));
-    neu.push(part(SPH, { p: [0.2, 0.32, z * 0.066], s: [0.018, 0.044, 0.034] }, B));        // 目
-    neu.push(part(SPH, { p: [0.214, 0.338, z * 0.058], s: [0.008, 0.013, 0.011] }, W));     // ハイライト
+    neu.push(part(SPH, { p: [0.205, 0.32, z * 0.066], s: [0.02, 0.03, 0.03] }, B));         // 目
+    neu.push(part(SPH, { p: [0.222, 0.33, z * 0.06], s: [0.007, 0.009, 0.009] }, W));       // ハイライト
     neu.push(part(SPH, { p: [0.17, 0.27, z * 0.035], s: [0.05, 0.035, 0.045] }, W));        // 口元
     neu.push(part(SPH, { p: [0.18, 0.285, z * 0.105], s: [0.012, 0.02, 0.032] }, P));       // ほっぺ
   }
   neu.push(part(SPH, { p: [0.215, 0.29, 0], s: [0.012, 0.01, 0.016] }, P));                // 鼻
+  neu.push(part(SPH, { p: [0.11, 0.285, 0], s: [0.1, 0.085, 0.13] }, W));                   // 白い顔
   const belly = part(SPH, { p: [0.08, 0.13, 0], s: [0.075, 0.095, 0.1] }, W); neu.push(belly);  // おなか
   col.push(part(new THREE.CapsuleGeometry(0.03, 0.14, 4, 8), { p: [-0.17, 0.2, 0.02], r: [0, 0, 0.5] })); // しっぽ
   for (const z of [-0.05, 0, 0.05]) dark.push(part(SPH, { p: [0.05, 0.445, z], s: [0.06, 0.015, 0.016] }));
@@ -339,6 +340,16 @@ export class View {
         parts.tailBody = [ts.children[0], trn]; inner.add(ts);
         const tb = add(T2.run, this.CM[v.color].body, true, trn), tt = add(T2.runTip, this.CM[v.color].dark, true, trn); add(T2.runOut, M.out, false, trn);
         trn.position.set(T2.base[0], T2.base[1], 0); trn.visible = false; inner.add(trn);
+        tb.visible = tt.visible = false; trn.children[2].visible = false;
+        // ふさふさのしっぽ：節をつなげて、付け根から先へ波が伝わるように動かす
+        parts.tailSegs = []; let parent = trn;
+        for (let k = 0; k < 7; k++) {
+          const sg = new THREE.Group(); if (k) sg.position.set(0, 0.1, 0); parent.add(sg);
+          const rad = 0.105 - k * 0.006, m = k === 6 ? this.CM[v.color].dark : this.CM[v.color].body;
+          const ball = new THREE.Mesh(SPH, m); ball.scale.set(rad, rad * 1.15, rad); ball.position.y = 0.05; ball.castShadow = true; sg.add(ball);
+          const ol = new THREE.Mesh(SPH, M.out); ol.scale.set(rad + 0.026, rad * 1.15 + 0.026, rad + 0.026); ol.position.y = 0.05; sg.add(ol);
+          parts.tailSegs.push({ sg, ball, tip: k === 6 }); parent = sg;
+        }
         parts.tailSit = ts; parts.tailRun = trn; parts.tailMats = [ts.children[0], ts.children[1], tb, tt]; }
       parts.legs = g.legs.map(([lx, lz]) => { const m = add(g.leg, M.neu); m.position.set(lx, g.legY, lz); m.visible = false; return m; });
       // 背中に乗った子猫（乗車人数に合わせて増える）
@@ -352,7 +363,7 @@ export class View {
     });
     this.syncAll();
   }
-  setColor(id) { const r = this.vehicles.get(id), v = this.game.vehicles[id]; r.parts.body.material = this.CM[v.color].body; r.parts.dark.material = this.CM[v.color].dark; const tm = r.parts.tailMats; tm[0].material = tm[2].material = this.CM[v.color].body; tm[1].material = tm[3].material = this.CM[v.color].dark; for (const q of r.parts.riders) { q.m1.material = this.CM[v.color].body; q.m2.material = this.CM[v.color].dark; } r.wig = 0.4; }
+  setColor(id) { const r = this.vehicles.get(id), v = this.game.vehicles[id]; r.parts.body.material = this.CM[v.color].body; r.parts.dark.material = this.CM[v.color].dark; const tm = r.parts.tailMats; tm[0].material = tm[2].material = this.CM[v.color].body; tm[1].material = tm[3].material = this.CM[v.color].dark; for (const q of r.parts.tailSegs) q.ball.material = q.tip ? this.CM[v.color].dark : this.CM[v.color].body; for (const q of r.parts.riders) { q.m1.material = this.CM[v.color].body; q.m2.material = this.CM[v.color].dark; } r.wig = 0.4; }
   isAnimating(id) { const r = this.vehicles.get(id); return !r || !!r.anim || r.drop > 0; }
   introDone() { for (const r of this.vehicles.values()) if (r.drop > 0) return false; return true; }
 
@@ -526,7 +537,10 @@ export class View {
       r.inner.scale.set(run ? 1.05 + Math.sin(gp * 2) * 0.06 : 1, run ? sy * (0.94 - Math.sin(gp * 2) * 0.05) : sy, 1);
       // しっぽ：走るとピンと立てて大きく振る／座っているときは巻きつけて先だけ時々ぴょこっ
       P.tailSit.visible = !run; P.tailRun.visible = run;
-      if (run) { P.tailRun.rotation.x = Math.sin(gp * 0.5) * 0.6; P.tailRun.rotation.z = -0.25 + Math.sin(gp) * 0.15; }
+      if (run) {
+        P.tailRun.rotation.set(0, 0, 0.42);   // 後ろへ傾けて立てる
+        P.tailSegs.forEach((q, k) => { q.sg.rotation.x = Math.sin(T * 9 - k * 0.75) * 0.26; q.sg.rotation.z = 0.03 + Math.sin(T * 12 - k * 0.6) * 0.06; });
+      }
       else { const tw = Math.max(0, Math.sin(T * 1.3 + r.phase * 3)); P.tailSit.rotation.y = Math.sin(T * 9 + r.phase) * 0.04 * tw; }
       const onBoard = v.state === 'board';
       const ok = onBoard && (this.exitable ? this.exitable.has(id) : true);

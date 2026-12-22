@@ -74,15 +74,15 @@ const SFX={
   item:()=>tone(600,1200,0.15,'sine',0.1),
 };
 
-/* ---------- 右下のねこ（表情が変わる） ---------- */
-let petT=0,petIdle=0;
-function pet(mood,text,ms=1400){
-  const p=document.getElementById('pet'),b=document.getElementById('petBubble');if(!p)return;
-  p.dataset.mood=mood;p.classList.remove('bounce');void p.offsetWidth;p.classList.add('bounce');
-  if(text){b.textContent=text;b.classList.add('on');}else b.classList.remove('on');
-  clearTimeout(petT);petT=setTimeout(()=>{p.dataset.mood='idle';b.classList.remove('on');},ms);petIdle=0;
+/* ---------- 右下のねこ（場面で絵が変わる。タップは下に通す） ---------- */
+const PET={hello:'hello',happy:'iiyo',love:'suki',eat:'gohan',tired:'tired'};
+Object.values(PET).forEach(n=>{const i=new Image();i.src='assets/pet/'+n+'.png';});
+let petT=0;
+function pet(mood,_text,ms=1600){
+  const p=document.getElementById('pet'),img=document.getElementById('petImg');if(!p)return;
+  img.src='assets/pet/'+(PET[mood]||'hello')+'.png';p.classList.remove('bounce');void p.offsetWidth;p.classList.add('bounce');
+  clearTimeout(petT);petT=setTimeout(()=>{img.src='assets/pet/hello.png';},ms);
 }
-setInterval(()=>{petIdle++;const p=document.getElementById('pet');if(p&&petIdle>=8&&p.dataset.mood==='idle'){p.dataset.mood='sleep';}},1000);
 /* ---------- 進行 ---------- */
 const $=id=>document.getElementById(id);
 const cv=$('cv');
@@ -109,13 +109,13 @@ cv.addEventListener('pointerdown',e=>{
   if(!v||view.isAnimating(v.id))return;           // 動いている車は触れない（誤操作防止）
   if(toyMode){
     const r=game.lift(v.id);if(!r){toast('空いている待機スペースがないよ');return;}
-    useItem('toy');setToy(false);SFX.meow();pet('happy','つり上げ成功にゃ',1200);
+    useItem('toy');setToy(false);SFX.meow();pet('happy');
     view.liftOut(v.id,r.slot,()=>{game.arrived(v.id);SFX.park();});return;
   }
   const r=game.tap(v.id);
-  if(r.type==='blocked'){view.bump(v.id,r.dist,r.blocker);SFX.honk();pet('sad','通れないにゃ…');}
-  else if(r.type==='noslot'){view.slotShake=1;toast('待機スペースがいっぱい！');SFX.honk();pet('wow','いっぱいにゃ！');}
-  else if(r.type==='go'){SFX.go();SFX.meow();pet('wow',['にゃっ！','いくにゃ！','ダッシュ！'][Math.floor(Math.random()*3)],900);view.driveOut(v.id,r.slot,()=>{game.arrived(v.id);SFX.park();});}
+  if(r.type==='blocked'){view.bump(v.id,r.dist,r.blocker);SFX.honk();pet('tired');}
+  else if(r.type==='noslot'){view.slotShake=1;toast('待機スペースがいっぱい！');SFX.honk();pet('tired');}
+  else if(r.type==='go'){SFX.go();SFX.meow();pet('happy',null,1200);view.driveOut(v.id,r.slot,()=>{game.arrived(v.id);SFX.park();});}
 });
 
 let last=performance.now();
@@ -128,7 +128,7 @@ function loop(now){
         if(e.type!=='board')continue;
         view.boardPassenger(e,()=>{
           const full=game.boarded(e.id);SFX.pop();S.stats.fish++;fishBuf++;
-          if(full){game.depart(e.id);SFX.full();pet('happy','満員にゃ〜♪');view.depart(e.id,()=>{game.departed(e.id);S.stats.cats++;questEvent('cats');});}
+          if(full){game.depart(e.id);SFX.full();pet('love');view.depart(e.id,()=>{game.departed(e.id);S.stats.cats++;questEvent('cats');});}
         });
       }
       const st=game.status();
@@ -164,12 +164,12 @@ function onClear(){
   S.stats.clears++;questEvent('clear');questEvent('streak');if(!game.itemsUsed)questEvent('noitem');
   const cleared=game.id;S.stage=cleared+1;
   let extra=null;if(cleared%5===0){extra={box:1,toy:1,churu:1};grant(extra);}
-  save();refreshHud();confetti();pet('happy','やったにゃ！',3000);
+  save();refreshHud();confetti();pet('eat',null,4000);
   modal(`<div class="big">😻</div><h2>ステージ ${cleared} クリア！</h2><p>子猫たちがみんな親猫の背中に乗れたよ<br><span class="reward">🐟 ${coins}</span>${extra?'<br>5ステージごとボーナス<br><span class="reward">'+rewardText(extra)+'</span>':''}</p>
   <button class="btn green" onclick="closeModal();startStage(S.stage)">つぎへ ▶</button>`);
 }
 function onOver(){
-  SFX.fail();pet('sad','うぅ…',3000);questEvent('fail');
+  SFX.fail();pet('tired',null,4000);questEvent('fail');
   const can=game.open<MAX_SLOTS;
   modal(`<div class="big">🙀</div><h2>ゲームオーバー</h2><p>待機スペースが満杯で、ループの子猫がどの親猫にも乗れないよ。</p>
    ${can?`<button class="btn green" ${S.items.box>0?'':'disabled'} onclick="continueWith('item')">📦 段ボールで待機スペースを増やして続ける（所持 ${S.items.box}）</button>
