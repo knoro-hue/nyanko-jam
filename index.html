@@ -80,8 +80,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:#ffe8cc;font-family:-a
 #confetti i{position:absolute;top:-20px;width:10px;height:14px;border-radius:3px;animation:fall 2.2s ease-in forwards}
 @keyframes fall{to{top:110%;transform:rotate(720deg) translateX(40px)}}
 #loading{background:rgba(159,214,138,.6);z-index:5}
-#pet{position:absolute;right:6px;bottom:6px;width:92px;height:126px;border-radius:16px;background:#fff;box-shadow:0 3px 0 #e8a87c;z-index:4;pointer-events:none;overflow:hidden;opacity:.97}
-#pet img{width:100%;height:100%;object-fit:contain;display:block}
+#pet{position:absolute;right:4px;bottom:4px;width:104px;height:104px;z-index:4;pointer-events:none;filter:drop-shadow(0 3px 3px rgba(90,60,40,.25))}
+#petCv{width:100%;height:100%;display:block}
+#petBubble{position:absolute;right:8px;bottom:100px;background:#fff;border:2px solid #5b3f31;border-radius:14px;padding:4px 10px;font-weight:800;font-size:13px;white-space:nowrap;opacity:0;transition:opacity .2s}
+#petBubble.on{opacity:1}
 #pet.bounce{animation:petb .5s}
 @keyframes petb{30%{transform:translateY(-10px) scale(1.05)}60%{transform:translateY(0) scale(.97)}}
 </style>
@@ -99,7 +101,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#ffe8cc;font-family:-a
   </header>
   <div id="stage"><canvas id="cv"></canvas>
     <div id="prog"><div id="progBar"><i id="progFill"></i></div><span id="progText">のこり <b id="remain">0</b> 匹</span></div>
-    <div id="vipHint">🌾 つり出す猫バスをタップ！</div><div id="loading">よみこみ中…🐾</div><div id="confetti"></div><div id="pet" data-mood="hello"><img id="petImg" src="assets/pet/hello.png" alt="ねこ"></div>
+    <div id="vipHint">🌾 つり出す猫バスをタップ！</div><div id="loading">よみこみ中…🐾</div><div id="confetti"></div><div id="pet"><div id="petBubble"></div><canvas id="petCv" width="240" height="240"></canvas></div>
   </div>
   <footer id="items">
     <button class="item" data-item="box"><span class="ic">📦</span><span class="nm">段ボール</span><b class="cnt">0</b></button>

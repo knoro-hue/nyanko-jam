@@ -2,7 +2,8 @@
 //  3D描画・演出（Three.js）  ゲームルールは logic.js 側
 // =========================================================
 import * as THREE from '../lib/three.bundle.js';
-import { LOT as PLAZA, RING, VIP, SIZES, LOOP, loopPoint, GRID } from './logic.js';
+import { LOT as PLAZA, RING, VIP, SIZES, LOOP, loopPoint, GRID, footprint } from './logic.js';
+import { catCanvas } from './art.js';
 const { RoundedBoxGeometry, RoomEnvironment, mergeGeometries } = THREE;
 
 export const COLORS = [
@@ -30,20 +31,6 @@ const mat = (color, o = {}) => { const { roughness, metalness, ...rest } = o; re
 const OUTLINE = new THREE.MeshBasicMaterial({ color: 0x5a3d30, side: THREE.BackSide });
 function outlineGeo(g, t) { const o = g.clone(); const p = o.attributes.position, n = o.attributes.normal; for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + n.getX(i) * t, p.getY(i) + n.getY(i) * t, p.getZ(i) + n.getZ(i) * t); return o; }
 const noColor = g => { const c = g.clone(); c.deleteAttribute('color'); return c; };
-// 起毛感：外側に少しずつ膨らませた殻を何枚か重ね、細かいノイズで穴をあけて毛先を表現（シェルファー）
-function furify(m, shell, level) {
-  m.onBeforeCompile = sh => {
-    sh.uniforms.uShell = { value: shell }; sh.uniforms.uLevel = { value: level };
-    sh.vertexShader = 'uniform float uShell;\nvarying vec3 vFurP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed += normal * uShell;\n vFurP = position;');
-    sh.fragmentShader = 'uniform float uLevel;\nvarying vec3 vFurP;\nfloat furH(vec3 p){return fract(sin(dot(floor(p),vec3(127.1,311.7,74.7)))*43758.5453);}\n' + sh.fragmentShader
-      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n { float fac = abs(dot(normal, normalize(vViewPosition))); if (furH(vFurP * 46.0) < uLevel + fac * fac * 0.75) discard; }')
-      .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= 1.0 + uLevel * 0.08;');
-  };
-  m.customProgramCacheKey = () => 'fur';
-  return m;
-}
-const FUR = [[0.014, 0.15], [0.028, 0.35], [0.042, 0.55]];       // [膨らみ, 抜く割合]
-const FUR_K = [[0.009, 0.2], [0.018, 0.45]];
 const SPH = new THREE.SphereGeometry(1, 24, 16);
 function part(geo, { p = [0, 0, 0], s = [1, 1, 1], r = [0, 0, 0] } = {}, color) {
   let g = geo.clone();
@@ -65,81 +52,23 @@ function arrowShape(a) {
   sh.moveTo(a, 0); sh.lineTo(0, a * 0.9); sh.lineTo(0, a * 0.38); sh.lineTo(-a, a * 0.38); sh.lineTo(-a, -a * 0.38); sh.lineTo(0, -a * 0.38); sh.lineTo(0, -a * 0.9); sh.closePath();
   return sh;
 }
-// 香箱座り（おててナイナイ）の猫。走るときだけ足を出す
-function buildCatGeo(size) {
-  const L = SIZES[size].len * GRID.cell - 0.16, W = SIZES[size].wid * GRID.cell - 0.16;
-  const col = [], dark = [], neu = [], open = [], closed = [], big = [];
-  const WHITE = 0xffffff, BLACK = 0x2a1d17, PINK = 0xff9fb5, DARKLINE = 0x3a2a22;
-  const ry = 0.2 + W * 0.13, rx = L * 0.42, rz = W * 0.47, by = ry * 0.98, top = by + ry;
-  col.push(part(SPH, { p: [-L * 0.02, by, 0], s: [rx, ry, rz * 0.94] }));                           // ころんとした体
-  col.push(part(SPH, { p: [-L * 0.2, by * 1.05, 0], s: [rx * 0.66, ry * 1.08, rz] }));               // ふっくらしたお尻
-  { const g = part(SPH, { p: [-L * 0.04, by * 0.62, 0], s: [rx * 1.01, ry * 0.68, rz * 0.99] }, WHITE); neu.push(g); big.push(g); } // 白いおなか側（上は色の模様）
-  for (const [dx, dy, k] of [[0.18, 0.85, 1], [0.27, 0.62, 0.7], [0.24, 1.15, 0.6]]) { const g = part(SPH, { p: [L * dx, by * dy, 0], s: [rx * 0.5 * k, ry * 0.72 * k, rz * 0.6 * k] }, WHITE); neu.push(g); big.push(g); } // ふわふわのむね毛
-  const r = Math.min(0.42, W * 0.3 + 0.05), hx = L / 2 - r * 0.85, hy = top + r * 0.3;
-  col.push(part(SPH, { p: [hx, hy, 0], s: [r * 0.96, r * 0.88, r * 1.06] }));                        // 大きな頭
-  const tuft = new THREE.ConeGeometry(1, 1, 6);
-  for (const z of [-1, 1]) {
-    col.push(part(SPH, { p: [hx + r * 0.1, hy - r * 0.36, z * r * 0.72], s: [r * 0.34, r * 0.3, r * 0.34] }));       // ほっぺの毛
-    for (const [a, k] of [[0.2, 1], [-0.35, 0.85], [0.75, 0.7]]) col.push(part(tuft, { p: [hx + r * 0.1, hy - r * 0.38 + a * r * 0.3, z * r * 1.02], s: [r * 0.13 * k, r * 0.3 * k, r * 0.1 * k], r: [z * (1.75 - a * 0.5), 0, 0] })); // ほっぺのふわ毛（ギザギザ）
-  }
-  for (let i = -2; i <= 2; i++) { const g = part(tuft, { p: [hx + r * 0.42, hy - r * 0.86, i * r * 0.2], s: [r * 0.12, r * 0.3, r * 0.1], r: [i * 0.25, 0, Math.PI * 0.82] }, WHITE); neu.push(g); big.push(g); } // 胸のふわ毛
-  for (const [z, k] of [[0, 1], [-0.12, 0.7], [0.12, 0.7]]) col.push(part(tuft, { p: [hx - r * 0.05, hy + r * 0.86, z * r], s: [r * 0.07 * k, r * 0.22 * k, r * 0.06 * k], r: [z * 2, 0, -0.3] }));       // 頭のアホ毛
-  { const g = part(SPH, { p: [hx + r * 0.3, hy - r * 0.42, 0], s: [r * 0.7, r * 0.44, r * 0.9] }, WHITE); neu.push(g); big.push(g); }  // 白い口まわり（目にはかからない）
-  const cone = new THREE.ConeGeometry(r * 0.46, r * 0.98, 20), wh = new THREE.CylinderGeometry(0.006, 0.006, r * 0.8, 4);
-  for (const z of [-1, 1]) {
-    col.push(part(cone, { p: [hx - r * 0.12, hy + r * 0.84, z * r * 0.58], r: [z * 0.42, 0, -0.18] }));
-    neu.push(part(cone, { p: [hx - r * 0.0, hy + r * 0.78, z * r * 0.55], r: [z * 0.42, 0, -0.18], s: [0.58, 0.7, 0.42] }, PINK));
-    neu.push(part(SPH, { p: [hx + r * 0.66, hy - r * 0.2, z * r * 0.68], s: [r * 0.08, r * 0.1, r * 0.17] }, PINK));      // ほっぺ
-    for (const a of [-0.25, 0.15]) neu.push(part(wh, { p: [hx + r * 0.85, hy - r * 0.3 + a * r * 0.3, z * r * 0.62], r: [Math.PI / 2 + z * a, 0, 0] }, BLACK));
-    // ぱっちり目（出られる猫）
-    open.push(part(SPH, { p: [hx + r * 0.84, hy + r * 0.16, z * r * 0.4], s: [r * 0.12, r * 0.17, r * 0.16] }, BLACK));      // まるい黒目
-    open.push(part(SPH, { p: [hx + r * 0.95, hy + r * 0.22, z * r * 0.36], s: [r * 0.03, r * 0.045, r * 0.04] }, WHITE));  // 小さな光
-    // うとうと目（塞がれている猫）
-    closed.push(part(new THREE.TorusGeometry(r * 0.15, r * 0.035, 6, 14, Math.PI), { p: [hx + r * 0.86, hy + r * 0.16, z * r * 0.4], r: [0, Math.PI / 2, Math.PI] }, DARKLINE));
-  }
-  neu.push(part(SPH, { p: [hx + r * 0.94, hy - r * 0.12, 0], s: [r * 0.08, r * 0.065, r * 0.1] }, PINK));                 // 鼻
-  for (const z of [-0.3, 0, 0.3]) dark.push(part(SPH, { p: [hx - r * 0.05, hy + r * 0.84, z * r], s: [r * 0.3, r * 0.05, r * 0.08] })); // おでこのしま
-  for (let x = -L * 0.38; x < L * 0.08; x += 0.21) dark.push(part(SPH, { p: [x, top - 0.035, 0], s: [0.05, 0.03, rz * 0.62] }));       // 背中のしま
-  // 体に巻きつけたしっぽ
-  const tc = new THREE.CatmullRomCurve3([new THREE.Vector3(-L * 0.44, 0.14, 0), new THREE.Vector3(-L * 0.38, 0.1, rz * 0.8), new THREE.Vector3(-L * 0.05, 0.09, rz * 1.0), new THREE.Vector3(L * 0.2, 0.1, rz * 0.86)]);
-  const tailSit = [part(new THREE.TubeGeometry(tc, 20, 0.075, 10, false))], tailSitTip = [part(SPH, { p: [L * 0.2, 0.1, rz * 0.86], s: [0.085, 0.08, 0.085] })];
-  // 走るときのしっぽ（付け根が原点。ピンと立てて振る）
-  const tr = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3(-0.16, 0.12, 0), new THREE.Vector3(-0.24, 0.38, 0), new THREE.Vector3(-0.16, 0.62, 0)]);
-  const tailRun = [part(new THREE.TubeGeometry(tr, 20, 0.08, 10, false))], tailRunTip = [part(SPH, { p: [-0.16, 0.62, 0], s: [0.095, 0.095, 0.095] })];
-  // 背中の矢印
-  const a = Math.min(0.26, W * 0.24);
-  const arrow = part(new THREE.ExtrudeGeometry(arrowShape(a), { depth: 0.025, bevelEnabled: false }), { p: [-L * 0.16, top + 0.005, 0], r: [-Math.PI / 2, 0, 0] });
-  const out = outlineGeo(merge([...col, ...big.map(noColor)]), 0.03); // 輪郭線は体の外形だけ（目や鼻には付けない）
-  const leg = part(new THREE.CapsuleGeometry(0.075, 0.24, 4, 10), { p: [0, -0.17, 0] }, WHITE); // 走る足（付け根が原点）
-  const tails = { sit: merge(tailSit), sitTip: merge(tailSitTip), sitOut: outlineGeo(merge([...tailSit, ...tailSitTip]), 0.024), run: merge(tailRun), runTip: merge(tailRunTip), runOut: outlineGeo(merge([...tailRun, ...tailRunTip]), 0.024), base: [-L * 0.4, by * 1.25] };
-  return { tails, col: merge(col), dark: merge(dark), neu: merge(neu), open: merge(open), closed: merge(closed), out, arrow, leg, len: L, wid: W, top, legs: [[L * 0.22, rz * 0.48], [L * 0.22, -rz * 0.48], [-L * 0.28, rz * 0.5], [-L * 0.28, -rz * 0.5]], legY: 0.26 };
+// ---------- イラスト（ステッカー）表示 ----------
+// 猫は3Dモデルをやめ、art.js で手描き風に描いた絵をカメラに向けた板に貼って表示する
+const PITCH = 50 * Math.PI / 180;
+const TEX = new Map();
+function tex(c) { let t = TEX.get(c); if (!t) { t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; TEX.set(c, t); } return t; }
+const PLANE = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);   // 下端が原点
+const stickerMat = () => new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.35, side: THREE.DoubleSide });
+const SHADOW = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 4, 32, 32, 32); g.addColorStop(0, 'rgba(60,40,30,.35)'); g.addColorStop(1, 'rgba(60,40,30,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); return new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }); })();
+const SHADOW_GEO = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+function badgeTex(on) { // 進む向きの矢印バッジ（出られる＝白く光る／塞がれている＝灰色）
+  const c = document.createElement('canvas'); c.width = c.height = 96; const x = c.getContext('2d');
+  x.fillStyle = on ? '#ffffff' : '#c9cbd3'; x.strokeStyle = '#5b3f31'; x.lineWidth = 6; x.beginPath(); x.arc(48, 48, 40, 0, 7); x.fill(); x.stroke();
+  x.fillStyle = on ? '#ff7a9c' : '#8b8f9c'; x.beginPath(); x.moveTo(48, 18); x.lineTo(74, 48); x.lineTo(58, 48); x.lineTo(58, 76); x.lineTo(38, 76); x.lineTo(38, 48); x.lineTo(22, 48); x.closePath(); x.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
-
-// ---------- 乗客（小さな猫） ----------
-function buildPassengerGeo() { // 二頭身のころんとした猫
-  const col = [], dark = [], neu = [];
-  const W = 0xffffff, B = 0x2a1d17, P = 0xff9fb5;
-  col.push(part(SPH, { p: [-0.03, 0.13, 0], s: [0.15, 0.13, 0.135] }));          // からだ
-  col.push(part(SPH, { p: [0.07, 0.31, 0], s: [0.15, 0.135, 0.165] }));          // 大きな頭
-  const cone = new THREE.ConeGeometry(0.058, 0.11, 12);
-  for (const z of [-1, 1]) {
-    col.push(part(cone, { p: [0.04, 0.43, z * 0.088], r: [z * 0.45, 0, -0.15] }));
-    neu.push(part(cone, { p: [0.055, 0.42, z * 0.083], r: [z * 0.45, 0, -0.15], s: [0.55, 0.65, 0.4] }, P));
-    neu.push(part(SPH, { p: [0.205, 0.32, z * 0.066], s: [0.02, 0.03, 0.03] }, B));         // 目
-    neu.push(part(SPH, { p: [0.222, 0.33, z * 0.06], s: [0.007, 0.009, 0.009] }, W));       // ハイライト
-    neu.push(part(SPH, { p: [0.17, 0.27, z * 0.035], s: [0.05, 0.035, 0.045] }, W));        // 口元
-    neu.push(part(SPH, { p: [0.18, 0.285, z * 0.105], s: [0.012, 0.02, 0.032] }, P));       // ほっぺ
-  }
-  neu.push(part(SPH, { p: [0.215, 0.29, 0], s: [0.012, 0.01, 0.016] }, P));                // 鼻
-  neu.push(part(SPH, { p: [0.11, 0.285, 0], s: [0.1, 0.085, 0.13] }, W));                   // 白い顔
-  const belly = part(SPH, { p: [0.08, 0.13, 0], s: [0.075, 0.095, 0.1] }, W); neu.push(belly);  // おなか
-  col.push(part(new THREE.CapsuleGeometry(0.03, 0.14, 4, 8), { p: [-0.17, 0.2, 0.02], r: [0, 0, 0.5] })); // しっぽ
-  for (const z of [-0.05, 0, 0.05]) dark.push(part(SPH, { p: [0.05, 0.445, z], s: [0.06, 0.015, 0.016] }));
-  for (const x of [-0.1, -0.02]) dark.push(part(SPH, { p: [x, 0.25, 0], s: [0.025, 0.02, 0.12] }));
-  dark.push(part(SPH, { p: [-0.21, 0.27, 0.02], s: [0.035, 0.035, 0.035] }));
-  return { col: merge(col), dark: merge(dark), neu: merge(neu), out: outlineGeo(merge([...col, noColor(belly)]), 0.012), foot: part(SPH, { s: [0.05, 0.03, 0.042] }, W) };
-}
-
+const BADGE_ON = badgeTex(true), BADGE_OFF = badgeTex(false);
+const KS = 0.52;  // 子猫の大きさ
 // ---------- 乗客の列のコース ----------
 // 待機列（左上・右上）のコース：先頭はループへの合流点
 function feedPoly(side) {
@@ -191,10 +120,7 @@ export class View {
       lot: mat(0x5d6476, { roughness: 0.9 }), slot: mat(0xffffff, { roughness: 0.6, side: THREE.DoubleSide }), slotLock: mat(0x69db7c, { roughness: 0.6, side: THREE.DoubleSide }), vip: mat(0xffc632, { roughness: 0.5, side: THREE.DoubleSide }),
       crowd: mat(0xf4e3cc, { roughness: 0.95 }), curb: mat(0xf4f1ea, { roughness: 0.7 }),
     });
-    this.CM = COLORS.map(c => ({ body: mat(new THREE.Color(c.body)), dark: mat(new THREE.Color(c.dark), { roughness: 0.45 }), fur: FUR.map(([o, l]) => furify(mat(new THREE.Color(c.body)), o, l)) }));
-    this.NEUF = FUR.map(([o, l]) => furify(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: GRAD }), o, l));
-    this.GEO = { S: buildCatGeo('S'), M: buildCatGeo('M'), L: buildCatGeo('L') };
-    this.PG = buildPassengerGeo();
+    this.kitTex = COLORS.map(c => [0, 1].map(f => tex(catCanvas('kittenStep', c.body, c.dark, 'awake', f, 128))));
     this.buildWorld();
     this.vehicles = new Map();
     this.flying = [];
@@ -287,27 +213,17 @@ export class View {
     const gs = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex('のりば', '#ff7eb6', '#fff', 192, 72, 38), depthTest: false })); gs.scale.set(1.2, 0.45, 1); gs.position.set(gp.x, 0.9, gp.z + 0.55); gs.renderOrder = 9; scene.add(gs);
     // 待機列（左右）
     for (const sd of ['L', 'R']) { const fp = s => feedPath(sd, s); const W2 = FEED_LANES * FEED_W + 0.25; band(fp, FEEDS[sd].L, W2, 0.05, 0xc5cad8); curb(fp, 0.25, FEEDS[sd].L, W2 / 2); curb(fp, 0.25, FEEDS[sd].L, -W2 / 2); }
-    // 乗客（インスタンス描画）
+    // 乗客の子猫（色×歩きコマごとにまとめて描く）
     const n = FEED_VISIBLE * 2 + LOOP.N * LOOP.lanes + 8;
-    this.crowd = {
-      col: new THREE.InstancedMesh(this.PG.col, mat(0xffffff), n),
-      dark: new THREE.InstancedMesh(this.PG.dark, mat(0xffffff), n),
-      neu: new THREE.InstancedMesh(this.PG.neu, M.neu, n),
-      out: new THREE.InstancedMesh(this.PG.out, M.out, n), n,
-      feet: new THREE.InstancedMesh(this.PG.foot, M.neu, n * 2),
-    };
-    
-    this.crowdKeys = ['col', 'dark', 'neu', 'out'];
-    this.crowd.feet.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(this.crowd.feet);
-    for (const k of this.crowdKeys) { this.crowd[k].castShadow = k === 'col'; this.crowd[k].instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(this.crowd[k]); }
-    for (const k of ['col', 'dark']) this.crowd[k].setColorAt(0, new THREE.Color(1, 1, 1));
+    this.crowd = this.kitTex.map(fr => fr.map(t => { const m = new THREE.InstancedMesh(PLANE, Object.assign(stickerMat(), { map: t }), n); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; scene.add(m); return m; }));
+    this.crowdN = n;
   }
 
   // ---------- カメラ ----------
   fit() {
     const w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
     renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
-    const pitch = 50 * Math.PI / 180, dir = new THREE.Vector3(0, Math.sin(pitch), Math.cos(pitch));
+    const pitch = PITCH, dir = new THREE.Vector3(0, Math.sin(pitch), Math.cos(pitch));
     const pts = [];
     for (const x of [-PLAZA.hx - 0.15, PLAZA.hx + 0.15]) for (const z of [RING.bottom + 0.55, VIEW_TOP]) for (const y of [0, 0.6]) pts.push(new THREE.Vector3(x, y, z));
     const target = new THREE.Vector3(0, 0, -3); let d = 40;
@@ -329,41 +245,28 @@ export class View {
     this.game = game;
     this.feedDisp = game.feed;
     game.vehicles.forEach((v, i) => {
-      const g = this.GEO[v.size], obj = new THREE.Group(), inner = new THREE.Group(); obj.add(inner);
-      const add = (geo, m, cast = true, parent = inner) => { const me = new THREE.Mesh(geo, m); me.castShadow = cast; me.receiveShadow = true; parent.add(me); return me; };
-      const parts = { body: add(g.col, this.CM[v.color].body), dark: add(g.dark, this.CM[v.color].dark) };
-      add(g.neu, M.neu); parts.fur = [];
-      parts.open = add(g.open, M.neu, false); parts.closed = add(g.closed, M.neu, false); add(g.out, M.out, false);
-      parts.arrow = add(g.arrow, M.arrow, false);
-      { const T2 = g.tails, ts = new THREE.Group(), trn = new THREE.Group();
-        add(T2.sit, this.CM[v.color].body, true, ts); add(T2.sitTip, this.CM[v.color].dark, true, ts); add(T2.sitOut, M.out, false, ts);
-        parts.tailBody = [ts.children[0], trn]; inner.add(ts);
-        const tb = add(T2.run, this.CM[v.color].body, true, trn), tt = add(T2.runTip, this.CM[v.color].dark, true, trn); add(T2.runOut, M.out, false, trn);
-        trn.position.set(T2.base[0], T2.base[1], 0); trn.visible = false; inner.add(trn);
-        tb.visible = tt.visible = false; trn.children[2].visible = false;
-        // ふさふさのしっぽ：節をつなげて、付け根から先へ波が伝わるように動かす
-        parts.tailSegs = []; let parent = trn;
-        for (let k = 0; k < 7; k++) {
-          const sg = new THREE.Group(); if (k) sg.position.set(0, 0.1, 0); parent.add(sg);
-          const rad = 0.105 - k * 0.006, m = k === 6 ? this.CM[v.color].dark : this.CM[v.color].body;
-          const ball = new THREE.Mesh(SPH, m); ball.scale.set(rad, rad * 1.15, rad); ball.position.y = 0.05; ball.castShadow = true; sg.add(ball);
-          const ol = new THREE.Mesh(SPH, M.out); ol.scale.set(rad + 0.026, rad * 1.15 + 0.026, rad + 0.026); ol.position.y = 0.05; sg.add(ol);
-          parts.tailSegs.push({ sg, ball, tip: k === 6 }); parent = sg;
-        }
-        parts.tailSit = ts; parts.tailRun = trn; parts.tailMats = [ts.children[0], ts.children[1], tb, tt]; }
-      parts.legs = g.legs.map(([lx, lz]) => { const m = add(g.leg, M.neu); m.position.set(lx, g.legY, lz); m.visible = false; return m; });
-      // 背中に乗った子猫（乗車人数に合わせて増える）
-      parts.riders = [];
-      const spots = [[-0.32, -0.2], [-0.32, 0.2], [-0.08, -0.22], [-0.08, 0.22], [0.12, 0], [-0.2, 0]];
-      for (const [fx, fz] of spots) { const rg = new THREE.Group(); const m1 = new THREE.Mesh(this.PG.col, this.CM[v.color].body), m2 = new THREE.Mesh(this.PG.dark, this.CM[v.color].dark); rg.add(m1, m2, new THREE.Mesh(this.PG.neu, M.neu), new THREE.Mesh(this.PG.out, M.out)); rg.position.set(fx * g.len, g.top - 0.06, fz * g.wid); rg.scale.setScalar(0.85); rg.visible = false; inner.add(rg); parts.riders.push({ rg, m1, m2 }); }
-      if (v.special) { const cr = new THREE.Group(); const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.1, 16, 1, true), M.gold); cr.add(ring); for (let k = 0; k < 5; k++) { const c = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.13, 8), M.gold); const an = k / 5 * Math.PI * 2; c.position.set(Math.cos(an) * 0.17, 0.1, Math.sin(an) * 0.17); cr.add(c); } cr.position.set(g.len / 2 - 0.5, g.top + 0.42, 0); cr.traverse(m => m.castShadow = true); inner.add(cr); }
+      const obj = new THREE.Group();
+      const spr = new THREE.Mesh(PLANE, stickerMat()); spr.rotation.x = -PITCH; spr.userData.id = v.id; obj.add(spr);
+      const sh = new THREE.Mesh(SHADOW_GEO, SHADOW); sh.position.y = 0.03; obj.add(sh);
+      const badge = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), new THREE.MeshBasicMaterial({ map: BADGE_ON, transparent: true, alphaTest: 0.3 })); obj.add(badge);
+      const riders = [0, 1, 2, 3].map(() => { const m = new THREE.Mesh(PLANE, stickerMat()); m.rotation.x = -PITCH; m.visible = false; obj.add(m); return m; });
+      let crown = null;
+      if (v.special) { crown = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex('👑', null, '#ffc632', 128, 128, 80), depthTest: false })); crown.scale.set(0.5, 0.5, 1); crown.renderOrder = 8; obj.add(crown); }
       scene.add(obj);
-      const slotScale = Math.min(1, (SLOT_DX - 0.22) / g.wid, (SLOT_LEN - 0.25) / g.len);
-      this.vehicles.set(v.id, { obj, inner, parts, g, slotScale, anim: null, drop: 0.25 + hash(i) * 0.5, wig: 0, hop: 0, phase: hash(i + 9) * 6, yaw: headingRot(v.ang), run: 0 });
+      const f = footprint(v);
+      this.vehicles.set(v.id, { obj, spr, sh, badge, riders, crown, fw: f.w * GRID.cell, fh: f.h * GRID.cell, anim: null, drop: 0.25 + hash(i) * 0.5, wig: 0, hop: 0, phase: hash(i + 9) * 6, yaw: headingRot(v.ang), key: '' });
     });
     this.syncAll();
   }
-  setColor(id) { const r = this.vehicles.get(id), v = this.game.vehicles[id]; r.parts.body.material = this.CM[v.color].body; r.parts.dark.material = this.CM[v.color].dark; const tm = r.parts.tailMats; tm[0].material = tm[2].material = this.CM[v.color].body; tm[1].material = tm[3].material = this.CM[v.color].dark; for (const q of r.parts.tailSegs) q.ball.material = q.tip ? this.CM[v.color].dark : this.CM[v.color].body; for (const q of r.parts.riders) { q.m1.material = this.CM[v.color].body; q.m2.material = this.CM[v.color].dark; } r.wig = 0.4; }
+  setColor(id) { const r = this.vehicles.get(id); r.key = ''; r.wig = 0.4; }
+  // タップした位置の猫（絵に当たった一番手前の猫）
+  pickVehicle(clientX, clientY) {
+    const rc = cv.getBoundingClientRect(); const ndc = new THREE.Vector2((clientX - rc.left) / rc.width * 2 - 1, -((clientY - rc.top) / rc.height) * 2 + 1);
+    this.ray.setFromCamera(ndc, camera);
+    const list = []; for (const [id, r] of this.vehicles) if (this.game.vehicles[id].state === 'board') list.push(r.spr);
+    const hit = this.ray.intersectObjects(list, false)[0];
+    return hit ? hit.object.userData.id : null;
+  }
   isAnimating(id) { const r = this.vehicles.get(id); return !r || !!r.anim || r.drop > 0; }
   introDone() { for (const r of this.vehicles.values()) if (r.drop > 0) return false; return true; }
 
@@ -436,9 +339,9 @@ export class View {
     const p = { x: lp.x - lp.tz * off, z: lp.z + lp.tx * off };
     const v = this.game.vehicles[id];
     let obj = this.walkPool.pop();
-    if (!obj) { obj = new THREE.Group(); const mb = new THREE.Mesh(this.PG.col, this.CM[0].body), md = new THREE.Mesh(this.PG.dark, this.CM[0].dark); mb.castShadow = true; obj.add(mb, md, new THREE.Mesh(this.PG.neu, M.neu), new THREE.Mesh(this.PG.out, M.out)); obj.userData.feet = [-1, 1].map(sd => { const f = new THREE.Mesh(this.PG.foot, M.neu); f.position.set(0.1, 0.02, sd * 0.06); obj.add(f); return f; }); obj.userData.mb = mb; obj.userData.md = md; scene.add(obj); }
-    obj.userData.mb.material = this.CM[v.color].body; obj.userData.md.material = this.CM[v.color].dark; obj.visible = true;
-    const sx = slotX(v.slot), door = SLOT_Z - 0.35;
+    if (!obj) { obj = new THREE.Mesh(PLANE, stickerMat()); obj.rotation.x = -PITCH; scene.add(obj); }
+    obj.userData.color = v.color; obj.visible = true;
+    const sx = slotX(v.slot), door = SLOT_Z - 0.2;
     const pts = [[p.x, p.z], [p.x, LOOP.cz + LOOP.r + 0.45], [sx, SLOT_Z - SLOT_LEN / 2 - 0.35], [sx, door]];
     let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
     this.flying.push({ obj, t: 0, dur: Math.max(0.25, L / 7.5), pts, L, id, cb });
@@ -495,77 +398,77 @@ export class View {
     const G = this.game; if (!G) return;
     const T = this.time;
     const ease = t => t < 0 ? 0 : t > 1 ? 1 : 1 - Math.pow(1 - t, 3), eio = t => t < 0 ? 0 : t > 1 ? 1 : t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-    // 猫（ピース）
+    // 猫（ステッカー）
+    const setSpr = (r, kind, c, mood, frame, w, h, flip) => {
+      const key = kind + c + mood + frame;
+      if (r.key !== key) { r.key = key; r.spr.material.map = tex(catCanvas(kind, COLORS[c].body, COLORS[c].dark, mood, frame)); r.spr.material.needsUpdate = true; }
+      r.spr.scale.set(flip ? -w : w, h, 1);
+    };
     for (const [id, r] of this.vehicles) {
-      const v = G.vehicles[id], o = r.obj, a = r.anim, P = r.parts;
-      let x = v.x, z = v.z, y = 0, ry = headingRot(v.ang), sc = 1, sy = 1, rz = 0, run = false;
-      if (v.state === 'gone') { o.visible = false; continue; }
-      if (!(a && a.type === 'drive' && a.depart && a.s >= 1)) o.visible = true;
+      const v = G.vehicles[id], o = r.obj, a = r.anim;
+      if (v.state === 'gone' || (a && a.type === 'drive' && a.depart && a.s >= 1)) { o.visible = false; continue; }
+      o.visible = true;
+      let x = v.x, z = v.z, y = 0, sc = 1, sq = 0, tilt = 0;
+      const sideW = Math.max(r.fw, r.fh) * 1.22, frontW = Math.min(r.fw, r.fh) * 1.38;
+      const fr4 = Math.floor(T * 12 + r.phase * 3) % 4;
+      let kind, mood = 'awake', frame = 0, w, h, flip = false, onBoard = v.state === 'board';
       if (a && a.type === 'drive') {
-        const s = Math.min(a.s, 0.9999), p = a.curve.getPointAt(s);
-        x = p.x; z = p.z; ry = r.yaw; run = a.speed > 0.1 || a.s < 0.02;
-        y = 0;
-        rz = run ? 0.06 : 0;
-        const k = a.depart ? 0 : Math.min(1, Math.max(0, (a.s - 0.82) / 0.18));
-        sc = a.depart ? r.slotScale : 1 + (r.slotScale - 1) * k;
+        const s = Math.min(a.s, 0.9999), p = a.curve.getPointAt(s), tg = a.curve.getTangentAt(Math.min(s, 0.995));
+        x = p.x; z = p.z; frame = fr4;
+        if (Math.abs(tg.x) >= Math.abs(tg.z)) { kind = 'run'; flip = tg.x < 0; w = sideW; h = w / 1.4; }
+        else { kind = tg.z < 0 ? 'backRun' : 'frontRun'; w = frontW; h = w; }
+        y = Math.abs(Math.sin(T * 24 + r.phase)) * 0.06;
+        const k = a.depart ? 1 : Math.min(1, Math.max(0, (a.s - 0.82) / 0.18));
+        sc = 1 + (Math.min(1, (SLOT_DX - 0.15) / w) - 1) * k;
       } else if (a && a.type === 'lift') {
-        const u = eio(a.t / a.dur); x = a.x0 + (a.x1 - a.x0) * u; z = a.z0 + (a.z1 - a.z0) * u; y = Math.sin(u * Math.PI) * 3.2; ry = a.a0 + (Math.PI / 2 - a.a0) * u; sc = 1 + (r.slotScale - 1) * u; run = true;
+        const u = eio(a.t / a.dur); x = a.x0 + (a.x1 - a.x0) * u; z = a.z0 + (a.z1 - a.z0) * u; y = Math.sin(u * Math.PI) * 3.2;
+        kind = 'front'; mood = 'happy'; w = frontW; h = w; sc = 1 + (Math.min(1, (SLOT_DX - 0.15) / w) - 1) * u; tilt = Math.sin(T * 10) * 0.15;
       } else if (v.state === 'parked' || v.state === 'departing') {
-        x = slotX(v.slot); z = SLOT_Z; ry = Math.PI / 2; sc = r.slotScale;
+        x = slotX(v.slot); z = SLOT_Z + 0.5; kind = 'back'; w = frontW; h = w; sc = Math.min(1, (SLOT_DX - 0.15) / w);
+        frame = v.count >= v.cap ? fr4 : (Math.floor(T * 2 + r.phase) % 4 === 0 ? 1 : 0);
         if (v.count >= v.cap) y = Math.abs(Math.sin(T * 16)) * 0.12;
       } else {
-        sy = 1 + Math.sin(T * 2.4 + r.phase) * 0.02;                     // ゆっくり呼吸
+        const ok = this.exitable ? this.exitable.has(id) : true;
+        mood = ok ? 'awake' : 'sleepy';
+        if (v.dir % 2 === 0) { kind = 'side'; flip = v.dir === 2; w = sideW; h = w / 1.4; }
+        else { kind = v.dir === 1 ? 'front' : 'back'; w = frontW; h = w; if (kind === 'back') frame = Math.floor(T * 1.5 + r.phase) % 4; }
+        z += r.fh * 0.28;
+        sq = Math.sin(T * 2.4 + r.phase) * 0.02;                                  // ゆっくり呼吸
         if (r.drop > 0) y = r.drop * r.drop * 26;
         if (a && a.type === 'bump') {
           const u = a.t / a.dur, off = (u < 0.45 ? eio(u / 0.45) : eio((1 - u) / 0.55)) * a.dist;
-          x += Math.cos(v.ang) * off; z += Math.sin(v.ang) * off; run = u < 0.5;
-          if (u > 0.4 && u < 0.6) { rz = 0.14; }
+          x += Math.cos(v.ang) * off; z += Math.sin(v.ang) * off; if (u > 0.4 && u < 0.6) sq = -0.1;
         }
       }
-      if (!(a && a.type === 'drive')) r.yaw = ry;
-      if (r.wig > 0) ry += Math.sin(r.wig * 50) * 0.1 * Math.min(1, r.wig * 4);
-      if (r.hop > 0) { const u = r.hop / 0.2; y += Math.sin(u * Math.PI) * 0.15; sy *= 1 - Math.sin(u * Math.PI) * 0.06; }
-      o.position.set(x, y, z); o.rotation.set(0, ry, 0); o.scale.setScalar(Math.max(0.001, sc));
-      // 走るときは足を出して体を伸ばす／座っているときはおててナイナイ
-      // 走り：対角の足が同時に出るトロット。体は持ち上がって上下に弾む
-      const gp = T * 22 + r.phase;
-      P.legs.forEach((m, i) => { m.visible = run; if (run) m.rotation.z = Math.sin(gp + ((i === 0 || i === 3) ? 0 : Math.PI)) * 0.75; });
-      // 体全体：弾む・前後に波打つ（伸び縮み）・左右に揺れる
-      r.inner.position.y = run ? 0.17 + Math.abs(Math.cos(gp)) * 0.07 : 0;
-      r.inner.rotation.z = rz + (run ? Math.sin(gp * 2) * 0.08 : 0);
-      r.inner.rotation.x = run ? Math.sin(gp) * 0.06 : 0;
-      r.inner.scale.set(run ? 1.05 + Math.sin(gp * 2) * 0.06 : 1, run ? sy * (0.94 - Math.sin(gp * 2) * 0.05) : sy, 1);
-      // しっぽ：走るとピンと立てて大きく振る／座っているときは巻きつけて先だけ時々ぴょこっ
-      P.tailSit.visible = !run; P.tailRun.visible = run;
-      if (run) {
-        P.tailRun.rotation.set(0, 0, 0.42);   // 後ろへ傾けて立てる
-        P.tailSegs.forEach((q, k) => { q.sg.rotation.x = Math.sin(T * 9 - k * 0.75) * 0.26; q.sg.rotation.z = 0.03 + Math.sin(T * 12 - k * 0.6) * 0.06; });
+      setSpr(r, kind, v.color, mood, frame, w, h, flip);
+      if (r.wig > 0) tilt += Math.sin(r.wig * 50) * 0.12 * Math.min(1, r.wig * 4);
+      if (r.hop > 0) { const u = r.hop / 0.2; y += Math.sin(u * Math.PI) * 0.15; sq -= Math.sin(u * Math.PI) * 0.06; }
+      o.position.set(x, y, z); o.scale.setScalar(Math.max(0.001, sc));
+      r.spr.scale.y = h * (1 + sq); r.spr.rotation.z = tilt;
+      r.sh.scale.set(w * 0.85, 1, Math.min(r.fw, r.fh) * 0.8); r.sh.position.y = 0.03 - y;
+      // 矢印バッジ
+      r.badge.visible = onBoard;
+      if (onBoard) {
+        const ok = this.exitable ? this.exitable.has(id) : true;
+        r.badge.material.map = ok ? BADGE_ON : BADGE_OFF;
+        r.badge.position.set(0, h * 1.02 + 0.08 + (ok ? Math.abs(Math.sin(T * 5 + r.phase)) * 0.08 : 0), -0.05);
+        r.badge.rotation.set(-PITCH, 0, [-Math.PI / 2, Math.PI, Math.PI / 2, 0][v.dir]);
       }
-      else { const tw = Math.max(0, Math.sin(T * 1.3 + r.phase * 3)); P.tailSit.rotation.y = Math.sin(T * 9 + r.phase) * 0.04 * tw; }
-      const onBoard = v.state === 'board';
-      const ok = onBoard && (this.exitable ? this.exitable.has(id) : true);
-      P.arrow.visible = onBoard;
-      if (onBoard) { P.arrow.material = ok ? M.arrow : M.arrowOff; P.arrow.position.y = ok ? 0.02 + Math.abs(Math.sin(T * 5 + r.phase)) * 0.05 : 0; }
-      const awake = !onBoard || ok || run;
-      P.open.visible = awake; P.closed.visible = !awake;
-      const nR = v.cap ? Math.ceil(Math.min(1, (v.count) / v.cap) * P.riders.length) : 0;
-      P.riders.forEach((q, i) => { q.rg.visible = i < nR; if (q.rg.visible) q.rg.position.y = r.g.top - 0.06 + Math.abs(Math.sin(T * 6 + i)) * 0.02; });
+      if (r.crown) r.crown.position.set(0, h * 1.02 + 0.2, 0);
+      // 背中に乗った子猫
+      const nR = v.state === 'parked' ? Math.ceil(Math.min(1, v.count / v.cap) * r.riders.length) : 0;
+      r.riders.forEach((m, k) => { m.visible = k < nR; if (m.visible) { m.material.map = this.kitTex[v.color][0]; m.scale.set(0.42, 0.42, 1); m.position.set((k - 1.5) * 0.22, h * 0.62 + Math.abs(Math.sin(T * 6 + k)) * 0.03, 0.08); } });
     }
     // 乗客の群衆
-    const C = this.crowd, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s3 = new THREE.Vector3(KIT, KIT, KIT), col = new THREE.Color();
-    let n = 0;
-    const fm = new THREE.Matrix4(), ft = new THREE.Matrix4();
-    let nf = 0;
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sv = new THREE.Vector3(), pv = new THREE.Vector3();
+    const cnt = this.crowd.map(fr => fr.map(() => 0));
     // walk: 0=座って待つ 1=よちよち歩く
     const put = (x, z, fx, fz, color, j, walk) => {
-      if (n >= C.n) return;
-      const ph = T * 11 + j * 1.3, step = Math.sin(ph) * walk;
-      const bob = Math.abs(Math.sin(ph)) * 0.035 * walk + (1 - walk) * Math.sin(T * 2 + j) * 0.004;
-      m4.compose(new THREE.Vector3(x + (hash(j) - 0.5) * 0.05, 0.07 + bob, z + (hash(j + 3) - 0.5) * 0.05), q.setFromEuler(e.set(step * 0.16, Math.atan2(-fz, fx) + (hash(j + 7) - 0.5) * 0.4 * (1 - walk), 0, 'YXZ')), s3);
-      for (const k of this.crowdKeys) C[k].setMatrixAt(n, m4);
-      col.set(COLORS[color].body); C.col.setColorAt(n, col); C.dark.setColorAt(n, col.set(COLORS[color].dark));
-      for (const sd of [-1, 1]) { ft.makeTranslation(0.1 + sd * step * 0.06, 0.02 + Math.max(0, sd * step) * 0.04, sd * 0.06); fm.multiplyMatrices(m4, ft); C.feet.setMatrixAt(nf++, fm); }
-      n++;
+      const f = walk > 0.3 ? (Math.floor(T * 7 + hash(j) * 2) % 2) : 0, mesh = this.crowd[color][f];
+      const c = cnt[color][f]; if (c >= this.crowdN) return;
+      const ph = T * 11 + j * 1.3, bob = Math.abs(Math.sin(ph)) * 0.05 * walk;
+      m4.compose(pv.set(x + (hash(j) - 0.5) * 0.05, 0.02 + bob, z + (hash(j + 3) - 0.5) * 0.05), q.setFromEuler(e.set(-PITCH, 0, Math.sin(ph) * 0.12 * walk)), sv.set(KS, KS * (1 - Math.abs(Math.sin(ph)) * 0.06 * walk), 1));
+      mesh.setMatrixAt(c, m4); cnt[color][f] = c + 1;
     };
     // ループ内（回転しながら歩く）
     const NL = LOOP.N;
@@ -586,15 +489,14 @@ export class View {
         put(p.x - p.hz * o, p.z + p.hx * o, -p.hx, -p.hz, G.queue[i], i, (sd === 'L') === (G.feeding === 'L') ? feedMoving : 0);
       }
     }
-    for (const k of this.crowdKeys) { C[k].count = n; C[k].instanceMatrix.needsUpdate = true; }
-    C.feet.count = nf; C.feet.instanceMatrix.needsUpdate = true;
-    for (const k of ['col', 'dark']) if (C[k].instanceColor) C[k].instanceColor.needsUpdate = true;
-    // 飛び乗り中の乗客
+    this.crowd.forEach((fr, ci) => fr.forEach((m, f) => { m.count = cnt[ci][f]; m.instanceMatrix.needsUpdate = true; }));
+    // 乗りに行く子猫
     for (const f of this.flying) {
-      let d = (f.t / f.dur) * f.L, i = 1, x = f.pts[0][0], z = f.pts[0][1], dx = 1, dz = 0;
-      for (; i < f.pts.length; i++) { const A = f.pts[i - 1], B = f.pts[i], l = Math.hypot(B[0] - A[0], B[1] - A[1]); dx = B[0] - A[0]; dz = B[1] - A[1]; if (d <= l || i === f.pts.length - 1) { const u = l ? Math.min(1, d / l) : 1; x = A[0] + dx * u; z = A[1] + dz * u; break; } d -= l; }
-      const end = f.t / f.dur > 0.85 ? (1 - (f.t / f.dur - 0.85) / 0.15) : 1;
-      const st = Math.sin(f.t * 24); f.obj.position.set(x, 0.07 + Math.abs(st) * 0.06, z); f.obj.rotation.set(st * 0.18, Math.atan2(-dz, dx), 0, 'YXZ'); f.obj.userData.feet.forEach((ft, k) => { const sd = k ? 1 : -1; ft.position.x = 0.1 + sd * st * 0.07; ft.position.y = 0.02 + Math.max(0, sd * st) * 0.05; }); f.obj.scale.setScalar(KIT * Math.max(0.05, end));
+      let d = (f.t / f.dur) * f.L, i = 1, x = f.pts[0][0], z = f.pts[0][1];
+      for (; i < f.pts.length; i++) { const A = f.pts[i - 1], B = f.pts[i], l = Math.hypot(B[0] - A[0], B[1] - A[1]); if (d <= l || i === f.pts.length - 1) { const u = l ? Math.min(1, d / l) : 1; x = A[0] + (B[0] - A[0]) * u; z = A[1] + (B[1] - A[1]) * u; break; } d -= l; }
+      const end = f.t / f.dur > 0.85 ? (1 - (f.t / f.dur - 0.85) / 0.15) : 1, st = Math.sin(f.t * 24);
+      f.obj.material.map = this.kitTex[f.obj.userData.color][Math.floor(f.t * 10) % 2]; f.obj.material.needsUpdate = true;
+      f.obj.position.set(x, Math.abs(st) * 0.08, z); f.obj.rotation.set(-PITCH, 0, st * 0.15); f.obj.scale.set(KS * Math.max(0.05, end), KS * Math.max(0.05, end), 1);
     }
     // 駐車場
     for (let i = 0; i < 8; i++) {

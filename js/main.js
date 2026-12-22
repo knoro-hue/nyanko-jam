@@ -4,6 +4,7 @@
 import { Game, MAX_SLOTS, VIP } from './logic.js';
 import { getStage, rng as mulberry32 } from './stages.js';
 import { View, COLORS } from './render.js';
+import { drawPet } from './art.js';
 
 /* ---------- セーブ ---------- */
 const SAVE_KEY='nyanjam_v3';
@@ -74,14 +75,14 @@ const SFX={
   item:()=>tone(600,1200,0.15,'sine',0.1),
 };
 
-/* ---------- 右下のねこ（場面で絵が変わる。タップは下に通す） ---------- */
-const PET={hello:'hello',happy:'iiyo',love:'suki',eat:'gohan',tired:'tired'};
-Object.values(PET).forEach(n=>{const i=new Image();i.src='assets/pet/'+n+'.png';});
+/* ---------- 右下のねこ（イラストを描いて表情を変える。タップは下に通す） ---------- */
+const PET_TEXT={hello:'ずっとよろしくね',happy:'いいよ！',love:'すき…',eat:'ごはんいこ〜！',tired:'つかれた…'};
 let petT=0;
-function pet(mood,_text,ms=1600){
-  const p=document.getElementById('pet'),img=document.getElementById('petImg');if(!p)return;
-  img.src='assets/pet/'+(PET[mood]||'hello')+'.png';p.classList.remove('bounce');void p.offsetWidth;p.classList.add('bounce');
-  clearTimeout(petT);petT=setTimeout(()=>{img.src='assets/pet/hello.png';},ms);
+function pet(mood,_t,ms=1600){
+  const p=document.getElementById('pet'),c=document.getElementById('petCv'),b=document.getElementById('petBubble');if(!p)return;
+  drawPet(c,mood);b.textContent=PET_TEXT[mood]||'';b.classList.add('on');
+  p.classList.remove('bounce');void p.offsetWidth;p.classList.add('bounce');
+  clearTimeout(petT);petT=setTimeout(()=>{drawPet(c,'hello');b.classList.remove('on');},ms);
 }
 /* ---------- 進行 ---------- */
 const $=id=>document.getElementById(id);
@@ -105,7 +106,8 @@ cv.addEventListener('pointerdown',e=>{
   const pts=view.pick(e.clientX,e.clientY);if(!pts.length)return;
   const low=pts[pts.length-1],si=view.slotPick(low.x,low.z);
   if(si>=0){if(si!==VIP&&si>=game.open)tryItem('box');else if(si===VIP&&game.slots[VIP]<0)tryItem('toy');return;}
-  let v=null;for(const p of pts){v=game.vehicleAt(p.x,p.z);if(v)break;}
+  let v=null;const pid=view.pickVehicle(e.clientX,e.clientY);if(pid!=null)v=game.vehicles[pid];
+  if(!v)for(const p of pts){v=game.vehicleAt(p.x,p.z);if(v)break;}
   if(!v||view.isAnimating(v.id))return;           // 動いている車は触れない（誤操作防止）
   if(toyMode){
     const r=game.lift(v.id);if(!r){toast('空いている待機スペースがないよ');return;}
@@ -245,6 +247,7 @@ Object.assign(window,{closeModal,startStage,continueWith,claimQuest,claimBonus,b
 
 /* ---------- 起動 ---------- */
 ensureQuests();startStage(S.stage);requestAnimationFrame(loop);
+drawPet(document.getElementById('petCv'),'hello');
 const fresh=checkLogin();
 if(!S.tutorial){S.tutorial=true;save();if(fresh)afterLoginCb=()=>showLogin(true);showHelp(true);}
 else if(fresh)showLogin(true);
